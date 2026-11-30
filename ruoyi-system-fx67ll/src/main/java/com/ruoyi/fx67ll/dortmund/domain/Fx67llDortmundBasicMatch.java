@@ -137,7 +137,7 @@ public class Fx67llDortmundBasicMatch extends BaseEntity {
 
     /**
      * 仅查询待补录记录（非表列）：常规赛果或倍率赛果至少一项未登记。
-     * 移动端列表默认使用该口径，管理端不传此参数时保持原有筛选语义。
+     * 比赛记录列表默认使用该口径，未传此参数时保持原有筛选语义。
      */
     private Boolean pendingRegistration;
 

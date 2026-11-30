@@ -4,6 +4,7 @@ import java.util.List;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundBasicMatch;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundOdds;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundBasicMatchExcel;
+import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundMatchImportValidationResult;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundExtra;
 
 /**
@@ -115,6 +116,18 @@ public interface IFx67llDortmundBasicMatchService
     public int importFx67llDortmundBasicMatchJson(List<Fx67llDortmundBasicMatchExcel> rows);
 
     /**
+     * 只读校验比赛记录 JSON，不写入任何数据。
+     * <p>
+     * 与正式导入共用赛季自动取值、球队引用、比赛唯一性和倍率字段规则，
+     * 返回逐行结果供前端定位无效条目；真正写入前仍会再次执行同一套校验。</p>
+     *
+     * @param rows 待校验的标准化比赛条目
+     * @return 整批采用赛季与逐行校验结果
+     */
+    public Fx67llDortmundMatchImportValidationResult validateFx67llDortmundBasicMatchJson(
+            List<Fx67llDortmundBasicMatchExcel> rows);
+
+    /**
      * 批量导入既有比赛的赛果与倍率记录。
      * <p>仅按 matchCode 定位当前用户可维护的比赛，不创建或改动比赛编排字段；
      * 赛果变化沿用统一失效规则，倍率记录在同一事务内写入。</p>
@@ -123,4 +136,13 @@ public interface IFx67llDortmundBasicMatchService
      * @return 导入成功条数
      */
     public int importFx67llDortmundBasicMatchResultJson(List<Fx67llDortmundBasicMatchExcel> rows);
+
+    /**
+     * 只读校验既有比赛的赛果与倍率记录 JSON，不更新任何数据。
+     *
+     * @param rows 待校验的比赛结果条目
+     * @return 逐行校验结果
+     */
+    public Fx67llDortmundMatchImportValidationResult validateFx67llDortmundBasicMatchResultJson(
+            List<Fx67llDortmundBasicMatchExcel> rows);
 }

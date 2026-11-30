@@ -180,7 +180,11 @@
                 #{endMatchTime}
             </if>
         </where>
-        order by STR_TO_DATE(m.create_time, "%Y-%m-%d %H:%i:%s") desc
+        <!-- 所有比赛查询场景统一按比赛时间倒序；无比赛时间时回退到创建时间升序。 -->
+        order by case when m.match_time is null then 1 else 0 end,
+                 m.match_time desc,
+                 m.create_time asc,
+                 m.match_id asc
     </select>
 
     <select id="selectFx67llDortmundBasicMatchByMatchId" parameterType="Long"

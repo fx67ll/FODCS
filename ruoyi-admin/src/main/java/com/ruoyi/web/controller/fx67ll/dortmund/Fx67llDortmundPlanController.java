@@ -58,6 +58,27 @@ public class Fx67llDortmundPlanController extends BaseController {
     }
 
     /**
+     * APP 查询方案计划卡片列表。
+     * <p>沿用服务层当前登录用户数据范围，分页参数由 APP 专用分页工具解析；
+     * 与 Web 管理端菜单权限解耦，避免移动端因缺少菜单入口而无法查看自己的方案。</p>
+     */
+    @GetMapping("/getPlanListForApp")
+    public TableDataInfo getPlanListForApp(Fx67llDortmundPlan fx67llDortmundPlan) {
+        startPageForApp();
+        return getDataTable(fx67llDortmundPlanService.selectFx67llDortmundPlanList(fx67llDortmundPlan));
+    }
+
+    /**
+     * APP 查询方案计划详情。
+     * <p>详情复用 Web 端业务组装逻辑，返回关联比赛和回报组合主键；
+     * 关联组合的标题、核验状态等展示字段由移动端按主键通过 APP 回报组合接口补齐。</p>
+     */
+    @GetMapping("/getPlanInfoForApp/{planId}")
+    public AjaxResult getPlanInfoForApp(@PathVariable("planId") Long planId) {
+        return success(fx67llDortmundPlanService.selectFx67llDortmundPlanByPlanId(planId));
+    }
+
+    /**
      * 导出方案计划列表
      */
     @PreAuthorize("@ss.hasPermi('dortmund:plan:export')")

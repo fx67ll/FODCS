@@ -83,6 +83,12 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
     /** 是否已被方案计划引用（非表字段） */
     private Boolean planLinked;
 
+    /** 当前有效组合图片数量（非表字段，APP 卡片快速识别用） */
+    private Integer imageCount;
+
+    /** 是否存在有效组合图片，Y/N（非表字段，列表筛选与展示用） */
+    private String hasUploadedImage;
+
     /** AI分析业务输出 */
     private String combinationRemark;
 
@@ -307,6 +313,22 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
         this.planLinked = planLinked;
     }
 
+    public Integer getImageCount() {
+        return imageCount;
+    }
+
+    public void setImageCount(Integer imageCount) {
+        this.imageCount = imageCount;
+    }
+
+    public String getHasUploadedImage() {
+        return hasUploadedImage;
+    }
+
+    public void setHasUploadedImage(String hasUploadedImage) {
+        this.hasUploadedImage = hasUploadedImage;
+    }
+
     public String getCombinationRemark() {
         return combinationRemark;
     }
@@ -465,6 +487,8 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
                 .append("unverifiedOnly", getUnverifiedOnly())
                 .append("images", getImages())
                 .append("planLinked", getPlanLinked())
+                .append("imageCount", getImageCount())
+                .append("hasUploadedImage", getHasUploadedImage())
                 .append("evidenceChain", getEvidenceChain())
                 .append("aiConfidence", getAiConfidence())
                 .append("riskNotes", getRiskNotes())

@@ -528,6 +528,18 @@ public final class DortmundModuleConfig {
     public static final class Match {
         public static final String ODDS_RESULT_SEPARATOR = ",";
         public static final String ODDS_RESULT_SPLIT_REGEX = "[,，]";
+        /**
+         * 常规赛果与基础倍率赛果一一对应；同一场比赛最多保留一个基础项。
+         */
+        public static final List<String> BASE_ODDS_RESULT_TYPES = Collections.unmodifiableList(
+                Arrays.asList("HW", "DR", "AW"));
+        /**
+         * 让分赛果同一场最多保留一个；让分项与基础项可同时存在，共同构成最多两个命中结果。
+         */
+        public static final List<String> HANDICAP_ODDS_RESULT_TYPES = Collections.unmodifiableList(
+                Arrays.asList("HH", "HD", "HA"));
+        /** 单场比赛倍率赛果上限；超过后列表、核验和导入接口统一拒绝。 */
+        public static final int MAX_ODDS_RESULT_COUNT = 2;
         public static final List<String> ODDS_RESULT_TYPES = Collections.unmodifiableList(
                 Arrays.asList("HW", "DR", "AW", "HH", "HD", "HA"));
     }

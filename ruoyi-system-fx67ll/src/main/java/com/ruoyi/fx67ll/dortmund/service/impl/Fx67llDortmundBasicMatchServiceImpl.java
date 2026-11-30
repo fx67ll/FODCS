@@ -2,6 +2,7 @@ package com.ruoyi.fx67ll.dortmund.service.impl;
 
 import java.math.BigDecimal;
 import java.security.SecureRandom;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -13,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.DateUtils;
@@ -23,6 +25,7 @@ import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundBasicMatchExcel;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundBasicSeason;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundBasicTeam;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundInfoPoint;
+import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundMatchImportValidationResult;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundMatchMultiplierImport;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundOdds;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundPlanMatchRel;
@@ -66,8 +69,32 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
     /** 单场比赛一次导入的倍率记录上限，避免异常 JSON 放大事务和校验开销。 */
     private static final int MAX_MULTIPLIERS_PER_MATCH = 5;
 
+    /**
+     * 比赛导入球队名称的第二轮模糊匹配阈值。
+     * <p>首选永远是编码或名称精确匹配；只有只读校验阶段、精确匹配失败时才返回唯一最高候选，
+     * 且候选必须经用户二次确认后才能转为正式编码引用。阈值过高会漏掉常见译名，过低会让
+     * 不同球队被误推荐，因此保留 0.70 并配合中文/英文通用后缀归一化。</p>
+     */
+    private static final double IMPORT_TEAM_FUZZY_MIN_SIMILARITY = 0.70D;
+
+    /** 短名称是候选全称的完整子串时的保底相似度，需配合二次确认使用。 */
+    private static final double IMPORT_TEAM_FUZZY_CONTAINMENT_SIMILARITY = 0.86D;
+
+    /** 去除球队名称中的空白、标点和分隔符，统一中英文全半角。 */
+    private static final Pattern TEAM_NAME_NOISE = Pattern.compile("[\\s\\p{P}\\p{S}]+");
+
+    /** 去除中文球队名称末尾的通用组织词，避免“多特蒙德”和“多特蒙德足球俱乐部”被判为不同球队。 */
+    private static final Pattern TEAM_NAME_CN_SUFFIX = Pattern.compile("(足球俱乐部|足球会|俱乐部|足球)$");
+
+    /** 去除英文球队名称末尾的通用俱乐部词，保留具有辨识度的主体名称。 */
+    private static final Pattern TEAM_NAME_EN_SUFFIX = Pattern.compile("(footballclub|football|afc|fc|cf|sc|ac|club)$");
+
     /** 自动生成倍率编码的随机源；与手工新增保持相同的可读编码结构。 */
     private static final SecureRandom MULTIPLIER_CODE_RANDOM = new SecureRandom();
+
+    /** 自动生成倍率编码的六位后缀字符集，与前端 generateBusinessCode 保持一致。 */
+    private static final char[] MULTIPLIER_CODE_ALPHABET =
+            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ".toCharArray();
 
     @Autowired
     private Fx67llDortmundBasicMatchMapper fx67llDortmundBasicMatchMapper;
@@ -371,6 +398,50 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
     @Override
     @Transactional(rollbackFor = Exception.class)
     public int importFx67llDortmundBasicMatchResultJson(List<Fx67llDortmundBasicMatchExcel> rows) {
+        MatchResultImportPreparation preparation = prepareMatchResultImportRows(rows);
+        if (!preparation.errors.isEmpty()) {
+            throw new ServiceException("比赛结果导入校验失败：" + String.join("；", preparation.errors));
+        }
+
+        int imported = 0;
+        for (PreparedResultImport row : preparation.prepared) {
+            int updated = 0;
+            if (row.matchResultProvided || row.multiplierResultProvided) {
+                updated = fx67llDortmundBasicMatchMapper.updateMatchResultsForImport(
+                        row.match.getMatchId(), row.matchResult, row.multiplierResult,
+                        SecurityUtils.getUsername());
+            }
+            if (updated > 0 && row.resultChanged) {
+                fx67llDortmundPlanMapper.markSummaryUpdateByMatchId(row.match.getMatchId());
+                fx67llDortmundReturnCombinationMapper.resetVerificationByMatchId(
+                        row.match.getMatchId(), SecurityUtils.getUsername());
+            }
+            // 赛果补录只处理用户显式提供的倍率记录，不自动生成默认版本。
+            insertImportedMultipliers(row.match, row.multipliers, row.rowNumber, false);
+            imported++;
+        }
+        return imported;
+    }
+
+    /**
+     * 只读校验既有比赛的赛果与倍率记录，不触发任何更新或失效动作。
+     */
+    @Override
+    public Fx67llDortmundMatchImportValidationResult validateFx67llDortmundBasicMatchResultJson(
+            List<Fx67llDortmundBasicMatchExcel> rows) {
+        try {
+            MatchResultImportPreparation preparation = prepareMatchResultImportRows(rows);
+            return buildValidationResult(preparation.rowErrors, null, null);
+        } catch (ServiceException e) {
+            return buildGlobalValidationFailure(rows, e.getMessage());
+        }
+    }
+
+    /**
+     * 准备既有比赛的赛果与倍率导入，验证和正式写入共用本方法。
+     * <p>逐行异常只记录到对应行，不中断其他行校验；正式导入在任何行失败时统一拒绝整批。</p>
+     */
+    private MatchResultImportPreparation prepareMatchResultImportRows(List<Fx67llDortmundBasicMatchExcel> rows) {
         if (rows == null || rows.isEmpty()) {
             throw new ServiceException("导入文件中没有可处理的数据！");
         }
@@ -389,11 +460,14 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
         }
 
         List<String> errors = new ArrayList<>();
+        List<List<String>> rowErrors = new ArrayList<>();
         List<PreparedResultImport> prepared = new ArrayList<>();
         Set<String> importCodes = new HashSet<>();
         for (int index = 0; index < rows.size(); index++) {
             int rowNumber = index + 1;
             Fx67llDortmundBasicMatchExcel row = rows.get(index);
+            List<String> currentRowErrors = new ArrayList<>();
+            rowErrors.add(currentRowErrors);
             try {
                 if (row == null) {
                     throw new ServiceException("数据行不能为空");
@@ -420,9 +494,10 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
                         : null;
                 String normalizedMultiplierResult = multiplierResultProvided
                         ? normalizeOddsResult(rawMultiplierResult) : null;
-                List<Fx67llDortmundMatchMultiplierImport> multipliers = rows.get(index).getMultipliers() == null
-                        ? Collections.emptyList() : rows.get(index).getMultipliers();
+                List<Fx67llDortmundMatchMultiplierImport> multipliers = row.getMultipliers() == null
+                        ? Collections.emptyList() : row.getMultipliers();
                 checkImportMultiplierCount(multipliers);
+                validateImportedMultipliers(match, multipliers, rowNumber);
 
                 boolean resultChanged = (matchResultProvided
                         && !Objects.equals(match.getMatchResult(), normalizedMatchResult))
@@ -435,30 +510,112 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
                         normalizedMatchResult, multiplierResultProvided, normalizedMultiplierResult,
                         multipliers, resultChanged));
             } catch (ServiceException e) {
-                errors.add("第" + rowNumber + "条：" + e.getMessage());
+                String message = "第" + rowNumber + "条：" + e.getMessage();
+                errors.add(message);
+                currentRowErrors.add(e.getMessage());
             }
         }
-        if (!errors.isEmpty()) {
-            throw new ServiceException("比赛结果导入校验失败：" + String.join("；", errors));
-        }
+        return new MatchResultImportPreparation(prepared, rowErrors, errors);
+    }
 
-        int imported = 0;
-        for (PreparedResultImport row : prepared) {
-            int updated = 0;
-            if (row.matchResultProvided || row.multiplierResultProvided) {
-                updated = fx67llDortmundBasicMatchMapper.updateMatchResultsForImport(
-                        row.match.getMatchId(), row.matchResult, row.multiplierResult,
-                        SecurityUtils.getUsername());
+    /**
+     * 将逐行错误转换成前端可直接消费的校验结果。
+     */
+    private Fx67llDortmundMatchImportValidationResult buildValidationResult(List<List<String>> rowErrors,
+            Long seasonId, String seasonName) {
+        return buildValidationResult(rowErrors, seasonId, seasonName, null, null, null, null);
+    }
+
+    /**
+     * 将逐行错误与球队匹配建议转换成前端可直接消费的校验结果。
+     * <p>相似球队仅通过候选字段返回，行本身仍保持无效，避免只读校验被误认为自动采用。</p>
+     */
+    private Fx67llDortmundMatchImportValidationResult buildValidationResult(List<List<String>> rowErrors,
+            Long seasonId, String seasonName,
+            List<Fx67llDortmundMatchImportValidationResult.TeamMatch> homeTeamCandidates,
+            List<Fx67llDortmundMatchImportValidationResult.TeamMatch> awayTeamCandidates,
+            List<Boolean> homeTeamMatched, List<Boolean> awayTeamMatched) {
+        List<List<String>> safeRowErrors = rowErrors == null ? Collections.<List<String>>emptyList() : rowErrors;
+        Fx67llDortmundMatchImportValidationResult result = new Fx67llDortmundMatchImportValidationResult();
+        List<Fx67llDortmundMatchImportValidationResult.Row> rows = new ArrayList<>();
+        int validCount = 0;
+        for (int index = 0; index < safeRowErrors.size(); index++) {
+            List<String> errors = safeRowErrors.get(index) == null
+                    ? Collections.<String>emptyList() : new ArrayList<>(safeRowErrors.get(index));
+            boolean valid = errors.isEmpty();
+            if (valid) {
+                validCount++;
             }
-            if (updated > 0 && row.resultChanged) {
-                fx67llDortmundPlanMapper.markSummaryUpdateByMatchId(row.match.getMatchId());
-                fx67llDortmundReturnCombinationMapper.resetVerificationByMatchId(
-                        row.match.getMatchId(), SecurityUtils.getUsername());
-            }
-            insertImportedMultipliers(row.match, row.multipliers, row.rowNumber);
-            imported++;
+            Fx67llDortmundMatchImportValidationResult.Row resultRow =
+                    new Fx67llDortmundMatchImportValidationResult.Row(index + 1, valid, errors);
+            resultRow.setHomeTeamMatched(getBooleanAt(homeTeamMatched, index));
+            resultRow.setAwayTeamMatched(getBooleanAt(awayTeamMatched, index));
+            resultRow.setHomeTeamMatch(getTeamCandidateAt(homeTeamCandidates, index));
+            resultRow.setAwayTeamMatch(getTeamCandidateAt(awayTeamCandidates, index));
+            rows.add(resultRow);
         }
-        return imported;
+        result.setTotalCount(safeRowErrors.size());
+        result.setValidCount(validCount);
+        result.setInvalidCount(safeRowErrors.size() - validCount);
+        result.setSeasonId(seasonId);
+        result.setSeasonName(seasonName);
+        result.setRows(rows);
+        return result;
+    }
+
+    /**
+     * 安全读取可选的逐行布尔值，供只读校验兼容比赛结果导入。
+     */
+    private boolean getBooleanAt(List<Boolean> values, int index) {
+        return values != null && index >= 0 && index < values.size() && Boolean.TRUE.equals(values.get(index));
+    }
+
+    /**
+     * 安全读取可选的逐行球队候选，供只读校验兼容比赛结果导入。
+     */
+    private Fx67llDortmundMatchImportValidationResult.TeamMatch getTeamCandidateAt(
+            List<Fx67llDortmundMatchImportValidationResult.TeamMatch> candidates, int index) {
+        return candidates != null && index >= 0 && index < candidates.size() ? candidates.get(index) : null;
+    }
+
+    /**
+     * 构造整批级失败结果；仍然返回所有行，便于前端保留预览并提示修正。
+     */
+    private Fx67llDortmundMatchImportValidationResult buildGlobalValidationFailure(
+            List<Fx67llDortmundBasicMatchExcel> rows, String message) {
+        List<List<String>> rowErrors = new ArrayList<>();
+        if (rows != null) {
+            for (int index = 0; index < rows.size(); index++) {
+                rowErrors.add(Collections.singletonList(message));
+            }
+        }
+        Fx67llDortmundMatchImportValidationResult result = buildValidationResult(rowErrors, null, null);
+        result.setGlobalError(message);
+        return result;
+    }
+
+    /**
+     * 不写库地校验比赛导入附带的倍率记录，复用与倍率服务一致字段规则。
+     */
+    private void validateImportedMultipliers(Fx67llDortmundBasicMatch match,
+            List<Fx67llDortmundMatchMultiplierImport> multipliers, int rowNumber) {
+        if (multipliers == null || multipliers.isEmpty()) {
+            return;
+        }
+        if (match.getMatchId() != null && !"0".equals(trim(match.getDelFlag()))) {
+            throw new ServiceException("比赛已删除，不能导入倍率记录");
+        }
+        if (!"0".equals(trim(match.getMatchStatus()))) {
+            throw new ServiceException("关闭状态的比赛不能导入倍率记录");
+        }
+        for (int index = 0; index < multipliers.size(); index++) {
+            try {
+                Fx67llDortmundOdds odds = buildImportedOdds(multipliers.get(index), match.getMatchId(), index);
+                checkInitialOddsFields(odds);
+            } catch (ServiceException e) {
+                throw new ServiceException("第" + (index + 1) + "条倍率记录无效：" + e.getMessage());
+            }
+        }
     }
 
     /**
@@ -482,8 +639,12 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
      * 将一组导入倍率记录转换为现有倍率服务可校验的业务对象并写入。
      */
     private void insertImportedMultipliers(Fx67llDortmundBasicMatch match,
-            List<Fx67llDortmundMatchMultiplierImport> multipliers, int rowNumber) {
+            List<Fx67llDortmundMatchMultiplierImport> multipliers, int rowNumber,
+            boolean createDefaultWhenEmpty) {
         if (multipliers == null || multipliers.isEmpty()) {
+            if (createDefaultWhenEmpty) {
+                insertDefaultImportedOdds(match);
+            }
             return;
         }
         for (int index = 0; index < multipliers.size(); index++) {
@@ -496,6 +657,28 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
                         + "条倍率记录无效：" + e.getMessage());
             }
         }
+    }
+
+    /**
+     * 比赛导入未携带倍率时补一条可直接用于回报组合的默认有效版本。
+     * <p>六类倍率均设为 1、让分值设为 0，避免用户先手工补倍率才能创建组合；
+     * 默认记录与导入比赛处于同一事务，任一写入失败仍整批回滚。</p>
+     */
+    private void insertDefaultImportedOdds(Fx67llDortmundBasicMatch match) {
+        Date now = DateUtils.getNowDate();
+        Fx67llDortmundOdds odds = new Fx67llDortmundOdds();
+        odds.setMatchId(match.getMatchId());
+        odds.setOddsCode(generateImportMultiplierCode(now));
+        odds.setSourceTime(now);
+        odds.setHandicapValue(BigDecimal.ZERO);
+        odds.setHomeWinOdds(BigDecimal.ONE);
+        odds.setDrawOdds(BigDecimal.ONE);
+        odds.setAwayWinOdds(BigDecimal.ONE);
+        odds.setHandicapHomeWinOdds(BigDecimal.ONE);
+        odds.setHandicapDrawOdds(BigDecimal.ONE);
+        odds.setHandicapAwayWinOdds(BigDecimal.ONE);
+        odds.setActiveFlag("Y");
+        fx67llDortmundOddsService.insertFx67llDortmundOdds(odds);
     }
 
     /**
@@ -551,11 +734,18 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
     }
 
     /**
-     * 生成不超过 23 个字符的导入倍率编码。
+     * 生成与前端自动编码同规则的导入倍率编码。
+     * <p>固定结构为 ODDS-yyyyMMdd-XXXXXX，后缀为六位大写字母或数字，
+     * 全局唯一性仍由数据库唯一索引兜底。</p>
      */
     private String generateImportMultiplierCode(Date sourceTime) {
         String datePart = DateUtils.parseDateToStr("yyyyMMdd", sourceTime);
-        return "ODDS-" + datePart + "-" + String.format("%06d", MULTIPLIER_CODE_RANDOM.nextInt(1000000));
+        StringBuilder suffix = new StringBuilder(6);
+        for (int index = 0; index < 6; index++) {
+            suffix.append(MULTIPLIER_CODE_ALPHABET[
+                    MULTIPLIER_CODE_RANDOM.nextInt(MULTIPLIER_CODE_ALPHABET.length)]);
+        }
+        return "ODDS-" + datePart + "-" + suffix;
     }
 
     /**
@@ -565,6 +755,49 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
      * @return 导入成功条数
      */
     private int importFx67llDortmundBasicMatchRows(List<Fx67llDortmundBasicMatchExcel> rows) {
+        // 正式写入只接受精确编码/名称；模糊候选必须由前端确认后改写为正式编码，避免静默替用户采用。
+        MatchImportPreparation preparation = prepareMatchImportRows(rows, false);
+        if (!preparation.errors.isEmpty()) {
+            throw new ServiceException("比赛导入校验失败：" + String.join("；", preparation.errors));
+        }
+
+        int imported = 0;
+        for (PreparedMatchImport row : preparation.prepared) {
+            int inserted = insertFx67llDortmundBasicMatch(row.match);
+            imported += inserted;
+            if (inserted > 0) {
+                // 批量新增比赛时，未提供倍率也补默认有效版本，保证可立即创建回报组合。
+                insertImportedMultipliers(row.match, row.multipliers, row.rowNumber, true);
+            }
+        }
+        return imported;
+    }
+
+    /**
+     * 只读校验比赛记录 JSON，不写入比赛或倍率数据。
+     */
+    @Override
+    public Fx67llDortmundMatchImportValidationResult validateFx67llDortmundBasicMatchJson(
+            List<Fx67llDortmundBasicMatchExcel> rows) {
+        try {
+            // 只读校验在精确匹配失败后追加名称相似候选，不改变任何队伍引用或写入状态。
+            MatchImportPreparation preparation = prepareMatchImportRows(rows, true);
+            Fx67llDortmundBasicSeason season = preparation.season;
+            return buildValidationResult(preparation.rowErrors, season.getSeasonId(), season.getSeasonName(),
+                    preparation.homeTeamCandidates, preparation.awayTeamCandidates,
+                    preparation.homeTeamMatched, preparation.awayTeamMatched);
+        } catch (ServiceException e) {
+            return buildGlobalValidationFailure(rows, e.getMessage());
+        }
+    }
+
+    /**
+     * 准备比赛记录导入，验证和正式写入共用本方法。
+     * <p>所有行统一采用当前账号可见、未删除且按赛季排序首条的赛季，输入中的 seasonName
+     * 只作为来源标签，不参与赛季查找。逐行失败不会中断其他行校验。</p>
+     */
+    private MatchImportPreparation prepareMatchImportRows(List<Fx67llDortmundBasicMatchExcel> rows,
+            boolean allowFuzzyTeamMatch) {
         if (rows == null || rows.isEmpty()) {
             throw new ServiceException("导入文件中没有可处理的数据！");
         }
@@ -572,9 +805,7 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
             throw new ServiceException("单次最多导入" + MAX_IMPORT_ROWS + "条比赛记录！");
         }
 
-        // 导入引用与列表、详情共用同一数据范围：普通用户不能借 JSON 导入绑定他人赛季或球队。
-        List<Fx67llDortmundBasicSeason> seasons = fx67llDortmundBasicSeasonService
-                .selectFx67llDortmundBasicSeasonListForCurrentUser(new Fx67llDortmundBasicSeason());
+        Fx67llDortmundBasicSeason season = resolveImportSeason();
         List<Fx67llDortmundBasicTeam> teams = fx67llDortmundBasicTeamService
                 .selectFx67llDortmundBasicTeamListForCurrentUser(new Fx67llDortmundBasicTeam());
         // 比赛编码和“赛季 + 主客队 + 开赛时间”在数据库均为全局唯一，
@@ -593,15 +824,48 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
         }
 
         List<String> errors = new ArrayList<>();
+        List<List<String>> rowErrors = new ArrayList<>();
         List<PreparedMatchImport> prepared = new ArrayList<>();
+        List<Fx67llDortmundMatchImportValidationResult.TeamMatch> homeTeamCandidates = new ArrayList<>();
+        List<Fx67llDortmundMatchImportValidationResult.TeamMatch> awayTeamCandidates = new ArrayList<>();
+        List<Boolean> homeTeamMatched = new ArrayList<>();
+        List<Boolean> awayTeamMatched = new ArrayList<>();
         Set<String> importCodes = new HashSet<>();
         Set<String> importBusinessKeys = new HashSet<>();
         for (int index = 0; index < rows.size(); index++) {
             int rowNumber = index + 1;
             Fx67llDortmundBasicMatchExcel row = rows.get(index);
+            List<String> currentRowErrors = new ArrayList<>();
+            rowErrors.add(currentRowErrors);
+            Fx67llDortmundMatchImportValidationResult.TeamMatch homeTeamCandidate = null;
+            Fx67llDortmundMatchImportValidationResult.TeamMatch awayTeamCandidate = null;
+            boolean homeMatched = false;
+            boolean awayMatched = false;
             try {
-                Fx67llDortmundBasicMatch match = resolveMatchImportRow(row, seasons, teams,
-                        existingCodes, importCodes);
+                if (row == null) {
+                    throw new ServiceException("数据行不能为空");
+                }
+                TeamResolution homeResolution = resolveImportTeam(teams, row.getHomeTeamCode(),
+                        row.getHomeTeamName(), "主队", allowFuzzyTeamMatch);
+                TeamResolution awayResolution = resolveImportTeam(teams, row.getAwayTeamCode(),
+                        row.getAwayTeamName(), "客队", allowFuzzyTeamMatch);
+                homeTeamCandidate = homeResolution.candidate;
+                awayTeamCandidate = awayResolution.candidate;
+                homeMatched = homeResolution.team != null;
+                awayMatched = awayResolution.team != null;
+                List<String> teamErrors = new ArrayList<>();
+                if (!homeMatched) {
+                    teamErrors.add(homeResolution.error);
+                }
+                if (!awayMatched) {
+                    teamErrors.add(awayResolution.error);
+                }
+                if (!teamErrors.isEmpty()) {
+                    throw new ServiceException(String.join("；", teamErrors));
+                }
+
+                Fx67llDortmundBasicMatch match = resolveMatchImportRow(row, season,
+                        homeResolution.team, awayResolution.team, existingCodes, importCodes);
                 String businessKey = buildMatchBusinessKey(match.getSeasonId(), match.getHomeTeamId(),
                         match.getAwayTeamId(), match.getMatchTime());
                 if (existingBusinessKeys.contains(businessKey)) {
@@ -613,53 +877,46 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
                 List<Fx67llDortmundMatchMultiplierImport> multipliers = row.getMultipliers() == null
                         ? Collections.emptyList() : row.getMultipliers();
                 checkImportMultiplierCount(multipliers);
+                validateImportedMultipliers(match, multipliers, rowNumber);
                 prepared.add(new PreparedMatchImport(match, multipliers, rowNumber));
             } catch (ServiceException e) {
-                errors.add("第" + rowNumber + "条：" + e.getMessage());
+                String message = "第" + rowNumber + "条：" + e.getMessage();
+                errors.add(message);
+                currentRowErrors.add(e.getMessage());
             }
+            homeTeamCandidates.add(homeTeamCandidate);
+            awayTeamCandidates.add(awayTeamCandidate);
+            homeTeamMatched.add(homeMatched);
+            awayTeamMatched.add(awayMatched);
         }
-        if (!errors.isEmpty()) {
-            throw new ServiceException("比赛导入校验失败：" + String.join("；", errors));
-        }
-
-        int imported = 0;
-        for (PreparedMatchImport row : prepared) {
-            int inserted = insertFx67llDortmundBasicMatch(row.match);
-            imported += inserted;
-            if (inserted > 0) {
-                insertImportedMultipliers(row.match, row.multipliers, row.rowNumber);
-            }
-        }
-        return imported;
+        return new MatchImportPreparation(season, prepared, rowErrors, errors, homeTeamCandidates,
+                awayTeamCandidates, homeTeamMatched, awayTeamMatched);
     }
 
     /**
      * 将一条 JSON 比赛数据解析为可写入的比赛对象。
      *
      * @param row JSON 比赛条目
-     * @param seasons 当前用户可见赛季
-     * @param teams 当前用户可见球队
+     * @param season 本次导入统一采用的赛季
+     * @param homeTeam 已精确解析的主队
+     * @param awayTeam 已精确解析的客队
      * @param existingCodes 数据库已有比赛编码
      * @param importCodes 当前文件已占用比赛编码
      * @return 待写入比赛
      */
     private Fx67llDortmundBasicMatch resolveMatchImportRow(Fx67llDortmundBasicMatchExcel row,
-            List<Fx67llDortmundBasicSeason> seasons, List<Fx67llDortmundBasicTeam> teams,
-            Set<String> existingCodes, Set<String> importCodes) {
+            Fx67llDortmundBasicSeason season, Fx67llDortmundBasicTeam homeTeam,
+            Fx67llDortmundBasicTeam awayTeam, Set<String> existingCodes, Set<String> importCodes) {
         if (row == null) {
             throw new ServiceException("数据行不能为空");
         }
-        String seasonName = trim(row.getSeasonName());
-        if (seasonName == null) {
-            throw new ServiceException("赛季名称不能为空");
+        if (season == null || season.getSeasonId() == null) {
+            throw new ServiceException("当前账号没有可用赛季，请先在赛季管理中创建赛季");
         }
         if (row.getMatchTime() == null) {
             throw new ServiceException("比赛开球时间不能为空");
         }
 
-        Fx67llDortmundBasicSeason season = findSeasonByName(seasons, seasonName);
-        Fx67llDortmundBasicTeam homeTeam = findTeam(teams, row.getHomeTeamCode(), row.getHomeTeamName(), "主队");
-        Fx67llDortmundBasicTeam awayTeam = findTeam(teams, row.getAwayTeamCode(), row.getAwayTeamName(), "客队");
         if (Objects.equals(homeTeam.getTeamId(), awayTeam.getTeamId())) {
             throw new ServiceException("主队和客队不能是同一支球队");
         }
@@ -683,40 +940,67 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
         match.setMatchResult(trim(row.getMatchResult()));
         match.setOddsResult(trim(row.getOddsResult() != null ? row.getOddsResult() : row.getMultiplierResult()));
         match.setMatchRemark(trim(row.getMatchRemark()));
+        // 提前执行与正式新增相同的标量校验，确保后端校验通过后不会在写入阶段因字段格式失败。
+        checkMatchScalarFields(match);
         return match;
     }
 
     /**
      * 按完整名称查找当前用户可见赛季。
      */
-    private Fx67llDortmundBasicSeason findSeasonByName(List<Fx67llDortmundBasicSeason> seasons, String seasonName) {
-        Fx67llDortmundBasicSeason matched = null;
+    private Fx67llDortmundBasicSeason resolveImportSeason() {
+        Fx67llDortmundBasicSeason query = new Fx67llDortmundBasicSeason();
+        // 只选择未删除赛季，并沿用赛季列表的稳定排序：配置排序升序，同排序按创建时间和主键倒序。
+        query.setDelFlag("0");
+        List<Fx67llDortmundBasicSeason> seasons = fx67llDortmundBasicSeasonService
+                .selectFx67llDortmundBasicSeasonListForCurrentUser(query);
         if (seasons != null) {
             for (Fx67llDortmundBasicSeason season : seasons) {
-                if (seasonName.equals(trim(season.getSeasonName()))) {
-                    if (matched != null) {
-                        throw new ServiceException("赛季名称“" + seasonName + "”不唯一，请先处理重复赛季");
-                    }
-                    matched = season;
+                if (season != null && season.getSeasonId() != null) {
+                    return season;
                 }
             }
         }
-        if (matched == null) {
-            throw new ServiceException("未找到赛季“" + seasonName + "”");
-        }
-        return matched;
+        throw new ServiceException("当前账号没有可用赛季，请先在赛季管理中创建赛季");
     }
 
     /**
-     * 优先按球队编码精确匹配，编码为空时按名称唯一匹配。
+     * 解析导入球队：先精确匹配，再按需生成唯一的第二轮相似候选。
+     * <p>返回候选仅代表建议，不会改变正式匹配结果；调用方必须保持该行无效，
+     * 直到用户采用候选或通过球队选择器写入真实编码。</p>
      */
-    private Fx67llDortmundBasicTeam findTeam(List<Fx67llDortmundBasicTeam> teams, String teamCode,
-            String teamName, String label) {
+    private TeamResolution resolveImportTeam(List<Fx67llDortmundBasicTeam> teams, String teamCode,
+            String teamName, String label, boolean allowFuzzyTeamMatch) {
         String code = trim(teamCode);
         String name = trim(teamName);
         if (code == null && name == null) {
-            throw new ServiceException(label + "编码或名称不能为空");
+            return new TeamResolution(null, null, label + "编码或名称不能为空");
         }
+
+        Fx67llDortmundBasicTeam matched = findExactTeam(teams, code, name, label);
+        if (matched != null) {
+            return new TeamResolution(matched, null, null);
+        }
+
+        Fx67llDortmundMatchImportValidationResult.TeamMatch candidate = null;
+        if (allowFuzzyTeamMatch && name != null) {
+            candidate = findBestTeamCandidate(teams, name);
+        }
+        if (candidate != null) {
+            return new TeamResolution(null, candidate, label + "“" + name
+                    + "”未精确匹配，已推荐唯一相似球队“" + candidate.getTeamName() + "”，请确认或手动选择");
+        }
+
+        String input = code == null ? name : code;
+        String detail = code != null && name != null ? "（名称“" + name + "”）" : "";
+        return new TeamResolution(null, null, "未找到" + label + "“" + input + "”" + detail);
+    }
+
+    /**
+     * 严格按编码或完整名称查找球队；编码优先，名称命中多个不同球队时仍要求改用唯一编码。
+     */
+    private Fx67llDortmundBasicTeam findExactTeam(List<Fx67llDortmundBasicTeam> teams, String code,
+            String name, String label) {
         Fx67llDortmundBasicTeam matched = null;
         if (teams != null) {
             for (Fx67llDortmundBasicTeam team : teams) {
@@ -728,15 +1012,124 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
                     continue;
                 }
                 if (matched != null && !Objects.equals(matched.getTeamId(), team.getTeamId())) {
-                    throw new ServiceException(label + "“" + (code == null ? name : code) + "”匹配到多支球队，请改用唯一编码");
+                    throw new ServiceException(label + "“" + (code == null ? name : code)
+                            + "”匹配到多支球队，请改用唯一编码");
                 }
                 matched = team;
             }
         }
-        if (matched == null) {
-            throw new ServiceException("未找到" + label + "“" + (code == null ? name : code) + "”");
-        }
         return matched;
+    }
+
+    /**
+     * 在所有可见球队中返回唯一最高相似度候选；低于阈值或名称不可归一化时不返回建议。
+     */
+    private Fx67llDortmundMatchImportValidationResult.TeamMatch findBestTeamCandidate(
+            List<Fx67llDortmundBasicTeam> teams, String inputName) {
+        Fx67llDortmundBasicTeam bestTeam = null;
+        double bestScore = 0D;
+        if (teams != null) {
+            for (Fx67llDortmundBasicTeam team : teams) {
+                double score = bestTeamNameSimilarity(inputName,
+                        team.getTeamName(), team.getTeamNameShort(), team.getTeamNameEn());
+                // 同分时保留列表首个候选，保证同一请求结果稳定；仍由用户二次确认后才采用。
+                if (score > bestScore + 0.000001D) {
+                    bestScore = score;
+                    bestTeam = team;
+                }
+            }
+        }
+        if (bestTeam == null || bestScore < IMPORT_TEAM_FUZZY_MIN_SIMILARITY) {
+            return null;
+        }
+
+        Fx67llDortmundMatchImportValidationResult.TeamMatch candidate =
+                new Fx67llDortmundMatchImportValidationResult.TeamMatch();
+        candidate.setTeamId(bestTeam.getTeamId());
+        candidate.setTeamCode(bestTeam.getTeamCode());
+        candidate.setTeamName(bestTeam.getTeamName());
+        candidate.setTeamNameShort(bestTeam.getTeamNameShort());
+        candidate.setTeamNameEn(bestTeam.getTeamNameEn());
+        candidate.setTeamVenue(bestTeam.getTeamVenue());
+        candidate.setTeamCountry(bestTeam.getTeamCountry());
+        candidate.setInputName(inputName);
+        candidate.setSimilarity(Math.round(bestScore * 10000D) / 10000D);
+        candidate.setConfidence(bestScore >= 0.90D ? "高度相似" : "可能相似");
+        return candidate;
+    }
+
+    /**
+     * 取输入名称与球队全称、昵称、英文名归一化后的最高相似度。
+     * <p>先去除空白、标点、全半角差异及通用俱乐部后缀；完全相同记 1，
+     * 较短名称被较长名称完整包含时给予保底分，其余使用编辑距离比例。</p>
+     */
+    private double bestTeamNameSimilarity(String inputName, String... candidateNames) {
+        String normalizedInput = normalizeTeamName(inputName);
+        if (normalizedInput.isEmpty()) {
+            return 0D;
+        }
+        double bestScore = 0D;
+        for (String candidateName : candidateNames) {
+            String normalizedCandidate = normalizeTeamName(candidateName);
+            if (normalizedCandidate.isEmpty()) {
+                continue;
+            }
+            if (normalizedInput.equals(normalizedCandidate)) {
+                return 1D;
+            }
+            double score = levenshteinSimilarity(normalizedInput, normalizedCandidate);
+            int shorterLength = Math.min(normalizedInput.length(), normalizedCandidate.length());
+            if (shorterLength >= 2
+                    && (normalizedInput.contains(normalizedCandidate)
+                            || normalizedCandidate.contains(normalizedInput))) {
+                score = Math.max(score, IMPORT_TEAM_FUZZY_CONTAINMENT_SIMILARITY);
+            }
+            bestScore = Math.max(bestScore, score);
+        }
+        return bestScore;
+    }
+
+    /**
+     * 归一化球队名称，避免常见译名只差标点、大小写或“足球俱乐部”等通用后缀时无法推荐。
+     */
+    private String normalizeTeamName(String value) {
+        String normalized = trim(value);
+        if (normalized == null) {
+            return "";
+        }
+        normalized = Normalizer.normalize(normalized, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        normalized = TEAM_NAME_NOISE.matcher(normalized).replaceAll("");
+        normalized = TEAM_NAME_CN_SUFFIX.matcher(normalized).replaceAll("");
+        return TEAM_NAME_EN_SUFFIX.matcher(normalized).replaceAll("");
+    }
+
+    /**
+     * 以编辑距离计算 0-1 相似度，中文和英文名称均按字符比较。
+     */
+    private double levenshteinSimilarity(String left, String right) {
+        int leftLength = left.length();
+        int rightLength = right.length();
+        int maxLength = Math.max(leftLength, rightLength);
+        if (maxLength == 0) {
+            return 1D;
+        }
+        int[] previous = new int[rightLength + 1];
+        int[] current = new int[rightLength + 1];
+        for (int column = 0; column <= rightLength; column++) {
+            previous[column] = column;
+        }
+        for (int row = 1; row <= leftLength; row++) {
+            current[0] = row;
+            for (int column = 1; column <= rightLength; column++) {
+                int substitutionCost = left.charAt(row - 1) == right.charAt(column - 1) ? 0 : 1;
+                current[column] = Math.min(Math.min(current[column - 1] + 1, previous[column] + 1),
+                        previous[column - 1] + substitutionCost);
+            }
+            int[] swap = previous;
+            previous = current;
+            current = swap;
+        }
+        return 1D - (double) previous[rightLength] / (double) maxLength;
     }
 
     /**
@@ -911,6 +1304,18 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
             }
             tokens.add(token);
         }
+        if (tokens.size() > DortmundModuleConfig.Match.MAX_ODDS_RESULT_COUNT) {
+            throw new ServiceException("倍率赛果最多选择 2 项，且只能包含一个基础项和一个让分项！");
+        }
+        long baseCount = tokens.stream()
+                .filter(DortmundModuleConfig.Match.BASE_ODDS_RESULT_TYPES::contains)
+                .count();
+        long handicapCount = tokens.stream()
+                .filter(DortmundModuleConfig.Match.HANDICAP_ODDS_RESULT_TYPES::contains)
+                .count();
+        if (baseCount > 1 || handicapCount > 1) {
+            throw new ServiceException("倍率赛果不能同时选择两个基础项或两个让分项！");
+        }
         return tokens.isEmpty() ? null
                 : String.join(DortmundModuleConfig.Match.ODDS_RESULT_SEPARATOR, tokens);
     }
@@ -1025,6 +1430,67 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
                 .selectFx67llDortmundPlanMatchRelList(relQuery);
         if (relList != null && !relList.isEmpty()) {
             throw new ServiceException("比赛已被方案计划引用，不能删除");
+        }
+    }
+
+    /**
+     * 单侧球队的导入解析结果：要么精确命中，要么携带唯一相似候选与未匹配原因。
+     */
+    private static class TeamResolution {
+        private final Fx67llDortmundBasicTeam team;
+        private final Fx67llDortmundMatchImportValidationResult.TeamMatch candidate;
+        private final String error;
+
+        private TeamResolution(Fx67llDortmundBasicTeam team,
+                Fx67llDortmundMatchImportValidationResult.TeamMatch candidate, String error) {
+            this.team = team;
+            this.candidate = candidate;
+            this.error = error;
+        }
+    }
+
+    /**
+     * 比赛记录导入准备结果；正式写入与只读校验共享同一份逐行结论。
+     */
+    private static class MatchImportPreparation {
+        private final Fx67llDortmundBasicSeason season;
+        private final List<PreparedMatchImport> prepared;
+        private final List<List<String>> rowErrors;
+        private final List<String> errors;
+        private final List<Fx67llDortmundMatchImportValidationResult.TeamMatch> homeTeamCandidates;
+        private final List<Fx67llDortmundMatchImportValidationResult.TeamMatch> awayTeamCandidates;
+        private final List<Boolean> homeTeamMatched;
+        private final List<Boolean> awayTeamMatched;
+
+        private MatchImportPreparation(Fx67llDortmundBasicSeason season, List<PreparedMatchImport> prepared,
+                List<List<String>> rowErrors, List<String> errors,
+                List<Fx67llDortmundMatchImportValidationResult.TeamMatch> homeTeamCandidates,
+                List<Fx67llDortmundMatchImportValidationResult.TeamMatch> awayTeamCandidates,
+                List<Boolean> homeTeamMatched, List<Boolean> awayTeamMatched) {
+            this.season = season;
+            this.prepared = prepared;
+            this.rowErrors = rowErrors;
+            this.errors = errors;
+            this.homeTeamCandidates = homeTeamCandidates;
+            this.awayTeamCandidates = awayTeamCandidates;
+            this.homeTeamMatched = homeTeamMatched;
+            this.awayTeamMatched = awayTeamMatched;
+        }
+    }
+
+    /**
+     * 比赛结果导入准备结果；正式写入与只读校验共享同一份逐行结论。
+     */
+    private static class MatchResultImportPreparation {
+        private final List<PreparedResultImport> prepared;
+        private final List<List<String>> rowErrors;
+        private final List<String> errors;
+
+        private MatchResultImportPreparation(List<PreparedResultImport> prepared,
+                List<List<String>> rowErrors, List<String> errors) {
+            this.prepared = prepared;
+            this.rowErrors = rowErrors;
+            this.errors = errors;
         }
     }
 

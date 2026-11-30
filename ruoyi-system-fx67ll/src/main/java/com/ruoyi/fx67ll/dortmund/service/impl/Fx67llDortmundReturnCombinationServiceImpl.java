@@ -1741,6 +1741,8 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         }
         query.setAdoptedFlag(normalizeListSentinel(query.getAdoptedFlag()));
         query.setVerificationStatus(normalizeListSentinel(query.getVerificationStatus()));
+        // 图片上传状态仅接受 Y/N；ALL、null 与空串统一视为不附加筛选条件。
+        query.setHasUploadedImage(normalizeListSentinel(query.getHasUploadedImage()));
         query.setBeginCreateTime(normalizeDateBoundary(query.getBeginCreateTime(), true));
         query.setEndCreateTime(normalizeDateBoundary(query.getEndCreateTime(), false));
         query.setBeginReviewTime(normalizeDateBoundary(query.getBeginReviewTime(), true));
@@ -2372,9 +2374,6 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         }
         if (!YES.equals(combination.getAdoptedFlag())) {
             throw new ServiceException("仅已采用回报组合可以维护图片！");
-        }
-        if (fx67llDortmundReturnCombinationMapper.countPlanRelationsByCombinationId(combinationId) > 0) {
-            throw new ServiceException("回报组合已被方案计划引用，图片只读；请先解除计划关联！");
         }
     }
 

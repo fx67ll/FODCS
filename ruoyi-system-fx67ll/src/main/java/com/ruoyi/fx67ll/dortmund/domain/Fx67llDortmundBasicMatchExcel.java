@@ -9,8 +9,9 @@ import com.ruoyi.common.annotation.Excel;
 /**
  * 比赛记录业务交换对象。
  * <p>
- * 同时承载标准 JSON 导入和 Excel 导出：不使用数据库主键作为交换字段，赛季按名称、
- * 主客队按编码（名称仅作兜底）解析，并由服务层继续执行用户数据范围和唯一性校验。
+ * 同时承载标准 JSON 导入和 Excel 导出：不使用数据库主键作为交换字段，比赛记录导入由服务端
+ * 统一采用排序首个可用赛季，seasonName 仅保留为来源标签；主客队按编码（名称仅作兜底）解析，
+ * 并由服务层继续执行用户数据范围和唯一性校验。
  * Excel 仅用于导出查看，比赛记录导入只接受 JSON。
  *
  * @author fx67ll
@@ -21,8 +22,8 @@ public class Fx67llDortmundBasicMatchExcel {
     @Excel(name = "比赛编码", width = 24, prompt = "选填；留空时自动生成 MATCH-yyyyMMdd-XXXXXX")
     private String matchCode;
 
-    /** 赛季名称，需与当前用户可见赛季完全一致 */
-    @Excel(name = "赛季名称", width = 30, prompt = "必填；填写赛季管理中的完整赛季名称")
+    /** 来源赛事赛季标签；导入时由服务端统一采用当前账号排序首个可用赛季 */
+    @Excel(name = "赛季名称", width = 30, prompt = "选填来源标签；导入时统一采用排序首个可用赛季")
     private String seasonName;
 
     /** 主队编码，优先按编码精确匹配 */

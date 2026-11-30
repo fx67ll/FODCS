@@ -29,6 +29,9 @@
         <result property="riskNotes" column="risk_notes"/>
         <result property="userId" column="user_id"/>
         <result property="matchCount" column="match_count"/>
+        <result property="imageCount" column="image_count"/>
+        <result property="hasUploadedImage" column="has_uploaded_image"/>
+        <result property="planLinked" column="plan_linked"/>
         <result property="createBy" column="create_by"/>
         <result property="createTime" column="create_time"/>
         <result property="updateBy" column="update_by"/>
@@ -62,7 +65,20 @@
                c.update_time,
                (select count(1)
                 from fx67ll_dortmund_return_combination_item i
-                where i.combination_id = c.combination_id) as match_count
+                where i.combination_id = c.combination_id) as match_count,
+               (select count(1)
+                from fx67ll_dortmund_return_image ri
+                where ri.combination_id = c.combination_id
+                  and ri.image_state = 'B') as image_count,
+               case when exists (select 1
+                                 from fx67ll_dortmund_return_image ri
+                                 where ri.combination_id = c.combination_id
+                                   and ri.image_state = 'B')
+                    then 'Y' else 'N' end as has_uploaded_image,
+               case when exists (select 1
+                                 from fx67ll_dortmund_plan_return_rel pr
+                                 where pr.combination_id = c.combination_id)
+                    then 1 else 0 end as plan_linked
         from fx67ll_dortmund_return_combination c
                  join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
     </sql>
@@ -76,7 +92,16 @@
                g.result_source,
                (select count(1)
                 from fx67ll_dortmund_return_combination_item i
-                where i.combination_id = c.combination_id) as match_count
+                where i.combination_id = c.combination_id) as match_count,
+               (select count(1)
+                from fx67ll_dortmund_return_image ri
+                where ri.combination_id = c.combination_id
+                  and ri.image_state = 'B') as image_count,
+               case when exists (select 1
+                                 from fx67ll_dortmund_return_image ri
+                                 where ri.combination_id = c.combination_id
+                                   and ri.image_state = 'B')
+                    then 'Y' else 'N' end as has_uploaded_image
         from fx67ll_dortmund_return_combination c
                  join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
         where c.combination_id = #{combinationId}
@@ -91,7 +116,16 @@
                g.result_source,
                (select count(1)
                 from fx67ll_dortmund_return_combination_item i
-                where i.combination_id = c.combination_id) as match_count
+                where i.combination_id = c.combination_id) as match_count,
+               (select count(1)
+                from fx67ll_dortmund_return_image ri
+                where ri.combination_id = c.combination_id
+                  and ri.image_state = 'B') as image_count,
+               case when exists (select 1
+                                 from fx67ll_dortmund_return_image ri
+                                 where ri.combination_id = c.combination_id
+                                   and ri.image_state = 'B')
+                    then 'Y' else 'N' end as has_uploaded_image
         from fx67ll_dortmund_return_combination c
                  join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
         where c.combination_id = #{combinationId}
@@ -115,6 +149,23 @@
                 </choose>
             </if>
             <if test="unverifiedOnly != null and unverifiedOnly">and c.verification_status is null</if>
+            <!-- 图片上传筛选只统计有效绑定图片，待上传或删除中的记录不参与。 -->
+            <if test="hasUploadedImage != null and hasUploadedImage != ''">
+                <choose>
+                    <when test='hasUploadedImage == "Y"'>
+                        and exists (select 1
+                                    from fx67ll_dortmund_return_image ri
+                                    where ri.combination_id = c.combination_id
+                                      and ri.image_state = 'B')
+                    </when>
+                    <when test='hasUploadedImage == "N"'>
+                        and not exists (select 1
+                                        from fx67ll_dortmund_return_image ri
+                                        where ri.combination_id = c.combination_id
+                                          and ri.image_state = 'B')
+                    </when>
+                </choose>
+            </if>
             <if test="userId != null">and c.user_id = #{userId}</if>
             <if test="matchId != null">
                 and exists (
