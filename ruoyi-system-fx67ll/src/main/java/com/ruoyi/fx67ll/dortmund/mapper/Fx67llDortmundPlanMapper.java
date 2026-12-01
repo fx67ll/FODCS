@@ -2,6 +2,7 @@ package com.ruoyi.fx67ll.dortmund.mapper;
 
 import java.util.List;
 
+import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundOddsStatistic;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundPlan;
 
 /**
@@ -18,6 +19,14 @@ public interface Fx67llDortmundPlanMapper {
      * @return 方案计划
      */
     public Fx67llDortmundPlan selectFx67llDortmundPlanByPlanId(Long planId);
+
+    /**
+     * 聚合方案所关联全部回报组合的逐场倍率选择与赛果。
+     *
+     * @param planId 方案计划主键
+     * @return 统计明细
+     */
+    public List<Fx67llDortmundOddsStatistic> selectOddsStatisticsByPlanId(Long planId);
 
     /**
      * 锁定方案计划行，供摘要刷新和方案编辑串行化使用。

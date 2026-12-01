@@ -33,6 +33,15 @@ public class Fx67llDortmundReturnCombinationExportResponse {
     @Excel(name = "目标偏差")
     private BigDecimal deviationAmount;
 
+    @Excel(name = "实际本金")
+    private BigDecimal actualPrincipal;
+
+    @Excel(name = "实际倍率")
+    private BigDecimal actualOdds;
+
+    @Excel(name = "实际回报")
+    private BigDecimal actualReturn;
+
     @Excel(name = "是否采用")
     private String adoptedFlag;
 
@@ -59,6 +68,9 @@ public class Fx67llDortmundReturnCombinationExportResponse {
         this.combinedOdds = source.getCombinedOdds();
         this.estimatedReturn = source.getEstimatedReturn();
         this.deviationAmount = source.getDeviationAmount();
+        this.actualPrincipal = source.getActualPrincipal();
+        this.actualOdds = source.getActualOdds();
+        this.actualReturn = source.getActualReturn();
         this.adoptedFlag = source.getAdoptedFlag();
         this.matchCount = source.getMatchCount();
         this.reviewBy = source.getReviewBy();
@@ -75,5 +87,17 @@ public class Fx67llDortmundReturnCombinationExportResponse {
             return "未达成";
         }
         return "未核验";
+    }
+
+    public BigDecimal getActualPrincipal() {
+        return actualPrincipal;
+    }
+
+    public BigDecimal getActualOdds() {
+        return actualOdds;
+    }
+
+    public BigDecimal getActualReturn() {
+        return actualReturn;
     }
 }

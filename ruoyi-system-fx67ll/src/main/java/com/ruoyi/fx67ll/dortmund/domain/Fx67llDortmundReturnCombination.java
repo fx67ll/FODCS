@@ -56,6 +56,15 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
     /** 预计回报 */
     private BigDecimal estimatedReturn;
 
+    /** 实际本金（选填，非金额公式输入） */
+    private BigDecimal actualPrincipal;
+
+    /** 实际倍率（选填，非金额公式输入） */
+    private BigDecimal actualOdds;
+
+    /** 实际回报（选填，非金额公式输入） */
+    private BigDecimal actualReturn;
+
     /** 与目标金额的偏差 */
     private BigDecimal deviationAmount;
 
@@ -82,6 +91,9 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
 
     /** 是否已被方案计划引用（非表字段） */
     private Boolean planLinked;
+
+    /** 组合逐场倍率选择统计（非表字段，由SQL聚合返回） */
+    private List<Fx67llDortmundOddsStatistic> oddsStatistics;
 
     /** 当前有效组合图片数量（非表字段，APP 卡片快速识别用） */
     private Integer imageCount;
@@ -241,6 +253,30 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
         this.estimatedReturn = estimatedReturn;
     }
 
+    public BigDecimal getActualPrincipal() {
+        return actualPrincipal;
+    }
+
+    public void setActualPrincipal(BigDecimal actualPrincipal) {
+        this.actualPrincipal = actualPrincipal;
+    }
+
+    public BigDecimal getActualOdds() {
+        return actualOdds;
+    }
+
+    public void setActualOdds(BigDecimal actualOdds) {
+        this.actualOdds = actualOdds;
+    }
+
+    public BigDecimal getActualReturn() {
+        return actualReturn;
+    }
+
+    public void setActualReturn(BigDecimal actualReturn) {
+        this.actualReturn = actualReturn;
+    }
+
     public BigDecimal getDeviationAmount() {
         return deviationAmount;
     }
@@ -311,6 +347,14 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
 
     public void setPlanLinked(Boolean planLinked) {
         this.planLinked = planLinked;
+    }
+
+    public List<Fx67llDortmundOddsStatistic> getOddsStatistics() {
+        return oddsStatistics;
+    }
+
+    public void setOddsStatistics(List<Fx67llDortmundOddsStatistic> oddsStatistics) {
+        this.oddsStatistics = oddsStatistics;
     }
 
     public Integer getImageCount() {
@@ -473,6 +517,9 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
                 .append("combinationReason", getCombinationReason())
                 .append("combinedOdds", getCombinedOdds())
                 .append("estimatedReturn", getEstimatedReturn())
+                .append("actualPrincipal", getActualPrincipal())
+                .append("actualOdds", getActualOdds())
+                .append("actualReturn", getActualReturn())
                 .append("deviationAmount", getDeviationAmount())
                 .append("adoptedFlag", getAdoptedFlag())
                 .append("reviewBy", getReviewBy())
@@ -487,6 +534,7 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
                 .append("unverifiedOnly", getUnverifiedOnly())
                 .append("images", getImages())
                 .append("planLinked", getPlanLinked())
+                .append("oddsStatistics", getOddsStatistics())
                 .append("imageCount", getImageCount())
                 .append("hasUploadedImage", getHasUploadedImage())
                 .append("evidenceChain", getEvidenceChain())

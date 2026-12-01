@@ -91,6 +91,30 @@
         where plan_id = #{planId}
     </select>
 
+    <select id="selectOddsStatisticsByPlanId" parameterType="java.lang.Long"
+            resultType="Fx67llDortmundOddsStatistic">
+        select c.combination_id,
+               c.combination_code,
+               c.combination_title,
+               i.match_id,
+               m.match_code,
+               home.team_name as home_team_name,
+               away.team_name as away_team_name,
+               m.match_time,
+               i.selection_type,
+               i.odds_value_snapshot,
+               m.match_result,
+               m.odds_result
+        from fx67ll_dortmund_plan_return_rel r
+                 join fx67ll_dortmund_return_combination c on c.combination_id = r.combination_id
+                 join fx67ll_dortmund_return_combination_item i on i.combination_id = c.combination_id
+                 join fx67ll_dortmund_match m on m.match_id = i.match_id
+                 left join fx67ll_dortmund_team home on home.team_id = m.home_team_id
+                 left join fx67ll_dortmund_team away on away.team_id = m.away_team_id
+        where r.plan_id = #{planId}
+        order by r.rel_sort asc, c.combination_id asc, i.item_sort asc, i.item_id asc
+    </select>
+
     <insert id="insertFx67llDortmundPlan" parameterType="Fx67llDortmundPlan" useGeneratedKeys="true"
             keyProperty="planId">
         insert into fx67ll_dortmund_plan

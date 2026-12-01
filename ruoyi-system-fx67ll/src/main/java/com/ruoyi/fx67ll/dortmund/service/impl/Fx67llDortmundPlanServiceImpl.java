@@ -123,6 +123,7 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
         }
         fillMatchesAndCount(plan);
         fillPhase15Fields(plan);
+        plan.setOddsStatistics(fx67llDortmundPlanMapper.selectOddsStatisticsByPlanId(planId));
         return plan;
     }
 

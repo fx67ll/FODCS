@@ -65,6 +65,9 @@ public interface ReturnCombinationAiAnalysisPort {
         /** 单次调用超时预算 */
         private Long timeoutMillis;
 
+        /** 本次指定模型名；为空时适配器使用配置主模型 */
+        private String model;
+
         /** 供应商无关工具策略 */
         private ToolPolicy toolPolicy;
 
@@ -114,6 +117,14 @@ public interface ReturnCombinationAiAnalysisPort {
 
         public void setTimeoutMillis(Long timeoutMillis) {
             this.timeoutMillis = timeoutMillis;
+        }
+
+        public String getModel() {
+            return model;
+        }
+
+        public void setModel(String model) {
+            this.model = model;
         }
 
         public ToolPolicy getToolPolicy() {

@@ -2,6 +2,7 @@ package com.ruoyi.fx67ll.dortmund.mapper;
 
 import java.util.List;
 
+import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundOddsStatistic;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundReturnCombination;
 import org.apache.ibatis.annotations.Param;
 
@@ -32,6 +33,22 @@ public interface Fx67llDortmundReturnCombinationMapper {
      * @return 更新条数
      */
     public int updateVerificationResult(Fx67llDortmundReturnCombination fx67llDortmundReturnCombination);
+
+    /**
+     * 仅更新实际本金、实际倍率和实际回报，不触碰组合金额公式字段。
+     *
+     * @param fx67llDortmundReturnCombination 包含组合主键、三个实际口径与审计字段的对象
+     * @return 更新条数
+     */
+    public int updateActualMetrics(Fx67llDortmundReturnCombination fx67llDortmundReturnCombination);
+
+    /**
+     * 按组合聚合逐场已选倍率与比赛赛果。
+     *
+     * @param combinationId 回报组合主键
+     * @return 统计明细
+     */
+    public List<Fx67llDortmundOddsStatistic> selectOddsStatisticsByCombinationId(Long combinationId);
 
     /**
      * 比赛结果发生变化后，将该比赛参与的全部回报组合恢复为未核验。

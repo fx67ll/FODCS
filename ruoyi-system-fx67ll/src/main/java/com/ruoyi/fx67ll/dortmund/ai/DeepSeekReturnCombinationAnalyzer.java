@@ -141,7 +141,7 @@ public class DeepSeekReturnCombinationAnalyzer implements ReturnCombinationAiAna
         if (thinkingEnabled) {
             request.put("reasoning_effort", dortmundRuntimeProperties.getAi().getDeepseek().getReasoningEffort());
         }
-        request.put("model", deepSeekModel);
+        request.put("model", resolveInvocationModel(invocation));
         request.put("temperature", temperature);
         request.put("max_tokens", maxTokens);
         request.put("messages", messages);
@@ -361,6 +361,16 @@ public class DeepSeekReturnCombinationAnalyzer implements ReturnCombinationAiAna
             return "https://" + value;
         }
         return value;
+    }
+
+    /**
+     * 交叉复核批次由调用契约显式指定模型；未指定时保持配置主模型，兼容既有单模型批次。
+     */
+    private String resolveInvocationModel(ReturnCombinationAiInvocation invocation) {
+        if (invocation != null && invocation.getModel() != null && !invocation.getModel().trim().isEmpty()) {
+            return invocation.getModel().trim();
+        }
+        return deepSeekModel == null ? null : deepSeekModel.trim();
     }
 
     private String limitLog(String value) {

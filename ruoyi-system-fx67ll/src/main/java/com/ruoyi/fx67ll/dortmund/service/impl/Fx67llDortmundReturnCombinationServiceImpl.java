@@ -59,9 +59,11 @@ import com.ruoyi.fx67ll.dortmund.config.DortmundModuleConfig;
 import com.ruoyi.fx67ll.dortmund.config.DortmundRuntimeProperties;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundBasicMatch;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundBasicTeam;
+import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundCrossVerificationCapability;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundInfoPoint;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundInfoPointTeamRel;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundOdds;
+import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundOddsStatistic;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundReturnCombination;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundReturnCombinationItem;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundReturnAsyncCleanupResult;
@@ -338,7 +340,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
      */
     @Override
     public Fx67llDortmundReturnGeneration generate(Fx67llDortmundReturnGenerateRequest request) {
-        validateRequest(request);
+        validateRequest(request, true);
         Long userId = SecurityUtils.getUserId();
         String username = SecurityUtils.getUsername();
         if (!blank(request.getClientRequestId())) {
@@ -412,7 +414,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
      */
     @Override
     public Fx67llDortmundReturnManualTask createManualTask(Fx67llDortmundReturnGenerateRequest request) {
-        validateRequest(request);
+        validateRequest(request, false);
         Long userId = SecurityUtils.getUserId();
         String username = SecurityUtils.getUsername();
         if (!blank(request.getClientRequestId())) {
@@ -478,9 +480,11 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
     private int minimumGenerationLeaseSeconds() {
         int retrievalSeconds = retrievalTimeoutSeconds > 0
                 ? retrievalTimeoutSeconds : DEFAULT_TIMEOUT_SECONDS;
-        long budgetSeconds = planTimeoutMillis / 1000L
+        // 交叉复核按最坏情况为每种模型各预留一次规划与一次分析；检索查询合并后只执行一轮。
+        long modelCallBudgetSeconds = (long) DortmundModuleConfig.Ai.MAX_CROSS_VERIFICATION_MODELS
+                * (planTimeoutMillis / 1000L + analysisTimeoutMillis / 1000L);
+        long budgetSeconds = modelCallBudgetSeconds
                 + (long) MAX_QUERIES * retrievalSeconds
-                + analysisTimeoutMillis / 1000L
                 + LEASE_MARGIN_SECONDS;
         return budgetSeconds > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) budgetSeconds;
     }
@@ -1196,7 +1200,8 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
 
     /**
      * 执行一次已领取的自动生成批次。
-     * A模式先规划并逐场检索，S模式跳过检索；两者最终都进入同一分析、候选装配和事务落库内核。
+     * A模式先规划并逐场检索，S模式跳过检索；交叉复核由每种模型独立规划、共享同一批冻结证据分析，
+     * 最终统一进入同一后端校验、候选去重和事务落库内核。
      */
     private void processClaimedGeneration(Long generationId) {
         Fx67llDortmundReturnGeneration generation = fx67llDortmundReturnGenerationMapper
@@ -1214,6 +1219,8 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
             ReturnCombinationAiAnalysisPort.ReturnCombinationAiInput aiInput =
                     buildAiInput(snapshot, evidenceBundle.getAll(), null);
             List<JSONObject> callTraces = new ArrayList<>();
+            List<String> analysisModels = resolveVerificationModels(request);
+            boolean crossVerification = Boolean.TRUE.equals(request.getCrossVerificationEnabled());
             if ("A".equals(request.getGenerationMode())) {
                 // 【通用AI接入点】自动链路只通过端口发起证据规划，通用AI模块不得绕过计划校验。
                 if (!returnEvidenceRetrievalPort.isConfigured()) {
@@ -1230,22 +1237,44 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
                     throw new ServiceException("自动AI规划输入快照保存失败！");
                 }
                 assertGenerationExecutionActive(generation.getGenerationId());
-                ReturnCombinationAiAnalysisPort.ReturnCombinationAiInvocation planInvocation =
-                        buildAiInvocation(generation, AI_OPERATION_PLAN, planTimeoutMillis,
-                                true, MAX_QUERIES, MAX_RESULTS_PER_QUERY);
-                long planStartedAt = System.currentTimeMillis();
-                ReturnCombinationAiAnalysisPort.ReturnCombinationEvidencePlan plan =
-                        returnCombinationAiAnalysisPort.planEvidence(aiInput, planInvocation);
-                long planDuration = System.currentTimeMillis() - planStartedAt;
-                List<ReturnCombinationAiAnalysisPort.EvidenceQuery> queries =
-                        validateEvidencePlan(plan, oddsList);
-                String planSnapshot = buildEvidencePlanSnapshot(plan, queries);
-                JSONObject planTrace = buildAiCallTrace(planInvocation, "SUCCESS", planDuration,
-                        plan == null ? null : plan.getAiRunRef());
-                callTraces.add(planTrace);
+                List<ReturnCombinationAiAnalysisPort.EvidenceQuery> queries;
+                String planSnapshot;
+                String planRunRef = null;
+                if (crossVerification) {
+                    List<ModelEvidencePlan> modelPlans = new ArrayList<>();
+                    for (String model : analysisModels) {
+                        ReturnCombinationAiAnalysisPort.ReturnCombinationAiInvocation planInvocation =
+                                buildAiInvocation(generation, AI_OPERATION_PLAN, planTimeoutMillis,
+                                        true, MAX_QUERIES, MAX_RESULTS_PER_QUERY, model);
+                        long planStartedAt = System.currentTimeMillis();
+                        ReturnCombinationAiAnalysisPort.ReturnCombinationEvidencePlan plan =
+                                returnCombinationAiAnalysisPort.planEvidence(aiInput, planInvocation);
+                        long planDuration = System.currentTimeMillis() - planStartedAt;
+                        List<ReturnCombinationAiAnalysisPort.EvidenceQuery> modelQueries =
+                                validateEvidencePlan(plan, oddsList);
+                        modelPlans.add(new ModelEvidencePlan(model, plan, modelQueries));
+                        callTraces.add(buildAiCallTrace(planInvocation, "SUCCESS", planDuration,
+                                plan == null ? null : plan.getAiRunRef()));
+                        assertGenerationExecutionActive(generation.getGenerationId());
+                    }
+                    queries = mergeEvidenceQueries(modelPlans);
+                    planSnapshot = buildCrossEvidencePlanSnapshot(modelPlans, queries);
+                } else {
+                    ReturnCombinationAiAnalysisPort.ReturnCombinationAiInvocation planInvocation =
+                            buildAiInvocation(generation, AI_OPERATION_PLAN, planTimeoutMillis,
+                                    true, MAX_QUERIES, MAX_RESULTS_PER_QUERY, null);
+                    long planStartedAt = System.currentTimeMillis();
+                    ReturnCombinationAiAnalysisPort.ReturnCombinationEvidencePlan plan =
+                            returnCombinationAiAnalysisPort.planEvidence(aiInput, planInvocation);
+                    long planDuration = System.currentTimeMillis() - planStartedAt;
+                    queries = validateEvidencePlan(plan, oddsList);
+                    planSnapshot = buildEvidencePlanSnapshot(plan, queries);
+                    planRunRef = limitRunRef(plan == null ? null : plan.getAiRunRef());
+                    callTraces.add(buildAiCallTrace(planInvocation, "SUCCESS", planDuration,
+                            plan == null ? null : plan.getAiRunRef()));
+                }
                 if (fx67llDortmundReturnGenerationMapper.saveEvidencePlan(
-                        generation.getGenerationId(), workerId, planSnapshot,
-                        limitRunRef(plan == null ? null : plan.getAiRunRef()),
+                        generation.getGenerationId(), workerId, planSnapshot, planRunRef,
                         JSON.toJSONString(callTraces)) != 1) {
                     throw new ServiceException("自动AI证据检索计划保存失败！");
                 }
@@ -1265,23 +1294,35 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
                 throw new ServiceException("自动AI分析输入快照保存失败！");
             }
             assertGenerationExecutionActive(generation.getGenerationId());
-            ReturnCombinationAiAnalysisPort.ReturnCombinationAiInvocation analysisInvocation =
-                    buildAiInvocation(generation, AI_OPERATION_ANALYZE, analysisTimeoutMillis,
-                            false, 0, 0);
-            long analysisStartedAt = System.currentTimeMillis();
-            ReturnCombinationAiAnalysisPort.ReturnCombinationAiOutput output =
-                    returnCombinationAiAnalysisPort.analyze(aiInput, analysisInvocation);
-            long analysisDuration = System.currentTimeMillis() - analysisStartedAt;
-            callTraces.add(buildAiCallTrace(analysisInvocation, "SUCCESS", analysisDuration,
-                    output == null ? null : output.getAiRunRef()));
-            assertGenerationExecutionActive(generation.getGenerationId());
-            List<PreparedCombination> prepared = prepareCombinations(
-                    output, request, oddsList, evidenceBundle, true, generation.getDataAsOf());
+            List<ModelAnalysisResult> analysisResults = new ArrayList<>();
+            for (String model : analysisModels) {
+                ReturnCombinationAiAnalysisPort.ReturnCombinationAiInvocation analysisInvocation =
+                        buildAiInvocation(generation, AI_OPERATION_ANALYZE, analysisTimeoutMillis,
+                                false, 0, 0, model);
+                long analysisStartedAt = System.currentTimeMillis();
+                ReturnCombinationAiAnalysisPort.ReturnCombinationAiOutput output =
+                        returnCombinationAiAnalysisPort.analyze(aiInput, analysisInvocation);
+                long analysisDuration = System.currentTimeMillis() - analysisStartedAt;
+                if (output == null || output.getCandidates() == null || output.getCandidates().isEmpty()) {
+                    throw new ServiceException("交叉复核模型未返回有效候选，批次已整体终止！");
+                }
+                analysisResults.add(new ModelAnalysisResult(model, output));
+                callTraces.add(buildAiCallTrace(analysisInvocation, "SUCCESS", analysisDuration,
+                        output.getAiRunRef()));
+                assertGenerationExecutionActive(generation.getGenerationId());
+            }
+            List<PreparedCombination> prepared = prepareModelOutputs(
+                    analysisResults, request, oddsList, evidenceBundle, true, generation.getDataAsOf());
             if (prepared.isEmpty()) {
                 throw new ServiceException("AI未生成可用的回报组合！");
             }
-            persistSuccess(generation, prepared, output, evidenceBundle, analysisInputSnapshot,
-                    JSON.toJSONString(callTraces));
+            String aiResultSnapshot = crossVerification
+                    ? buildCrossAiResultSnapshot(analysisResults)
+                    : buildAiResultSnapshot(analysisResults.get(0).output, AUTO_AI_CONTRACT_VERSION);
+            String aiAnalysisRunRef = crossVerification ? null
+                    : limitRunRef(analysisResults.get(0).output.getAiRunRef());
+            persistSuccess(generation, prepared, aiResultSnapshot, aiAnalysisRunRef, evidenceBundle,
+                    analysisInputSnapshot, JSON.toJSONString(callTraces));
         } catch (GenerationStoppedException e) {
             // 管理员停止后不再写失败/重试状态，避免覆盖已经写入的终态和停止备注。
             log.info("回报组合异步任务已停止，生成批次ID：{}，原因：{}", generationId, e.getMessage());
@@ -1300,6 +1341,8 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         request.setHideOdds(value.getBoolean("hideOdds"));
         request.setInputAmount(value.getBigDecimal("inputAmount"));
         request.setTargetAmount(value.getBigDecimal("targetAmount"));
+        request.setCrossVerificationEnabled(value.getBoolean("crossVerificationEnabled"));
+        request.setVerificationModelCount(value.getInteger("verificationModelCount"));
         request.setPreferenceCode(value.getString("preferenceCode"));
         JSONObject preferenceDimensions = value.getJSONObject("preferenceDimensions");
         if (preferenceDimensions != null && !preferenceDimensions.isEmpty()) {
@@ -1312,7 +1355,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         }
         request.setMatchIds(matchIdValues.toJavaList(Long.class));
         request.setSupplementaryObjectives(parseStringList(value.getJSONArray("supplementaryObjectives")));
-        validateRequest(request);
+        validateRequest(request, true);
         JSONArray oddsValues = value.getJSONArray("odds");
         if (oddsValues == null || oddsValues.isEmpty()) {
             throw new ServiceException("生成批次缺少提交时的odds快照！");
@@ -1563,6 +1606,32 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         }
     }
 
+    /** 单个模型产出的证据计划与合并前查询，仅用于本次交叉复核审计。 */
+    private static class ModelEvidencePlan {
+        private final String model;
+        private final ReturnCombinationAiAnalysisPort.ReturnCombinationEvidencePlan plan;
+        private final List<ReturnCombinationAiAnalysisPort.EvidenceQuery> queries;
+
+        ModelEvidencePlan(String model,
+                ReturnCombinationAiAnalysisPort.ReturnCombinationEvidencePlan plan,
+                List<ReturnCombinationAiAnalysisPort.EvidenceQuery> queries) {
+            this.model = model;
+            this.plan = plan;
+            this.queries = queries;
+        }
+    }
+
+    private static class ModelAnalysisResult {
+        private final String model;
+        private final ReturnCombinationAiAnalysisPort.ReturnCombinationAiOutput output;
+
+        ModelAnalysisResult(String model,
+                ReturnCombinationAiAnalysisPort.ReturnCombinationAiOutput output) {
+            this.model = model;
+            this.output = output;
+        }
+    }
+
     /** 协作式停止信号，不参与自动重试与失败备注写回。 */
     private static class GenerationStoppedException extends RuntimeException {
         private static final long serialVersionUID = 1L;
@@ -1792,6 +1861,8 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         }
         value.setPlanLinked(
                 fx67llDortmundReturnCombinationMapper.countPlanRelationsByCombinationId(combinationId) > 0);
+        value.setOddsStatistics(fx67llDortmundReturnCombinationMapper
+                .selectOddsStatisticsByCombinationId(combinationId));
         if (hasPermission("dortmund:return:image:query")) {
             value.setImages(fx67llDortmundReturnImageMapper.selectActiveImagesByCombinationId(combinationId));
         } else {
@@ -1814,6 +1885,97 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
             fillSelectionReasons(combinationId, value.getCombinationRemark(), items);
         }
         return value;
+    }
+
+    /**
+     * 保存实际执行数据。
+     * <p>只更新三项实际口径与审计字段，不参与组合倍率、预计回报和偏差的既有公式。
+     * 组合一旦被方案计划引用即永久锁定，与图片上传规则保持一致。</p>
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Fx67llDortmundReturnCombination updateActualMetrics(Long combinationId,
+            Fx67llDortmundReturnCombination actualMetrics) {
+        if (combinationId == null) {
+            throw new ServiceException("回报组合主键不能为空！");
+        }
+        Fx67llDortmundReturnCombination locked = fx67llDortmundReturnCombinationMapper
+                .selectFx67llDortmundReturnCombinationByCombinationIdForUpdate(combinationId);
+        if (locked == null || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(locked.getUserId()))) {
+            throw new ServiceException("回报组合不存在或没有访问权限！");
+        }
+        if (fx67llDortmundReturnCombinationMapper.countPlanRelationsByCombinationId(combinationId) > 0) {
+            throw new ServiceException("回报组合已被方案计划引用，实际执行数据不可修改！");
+        }
+        Fx67llDortmundReturnCombination value = actualMetrics == null
+                ? new Fx67llDortmundReturnCombination() : actualMetrics;
+        validateActualAmount(value.getActualPrincipal(), "实际本金", true, BUSINESS_AMOUNT_FRACTION_DIGITS);
+        validateActualAmount(value.getActualReturn(), "实际回报", false, BUSINESS_AMOUNT_FRACTION_DIGITS);
+        validateActualAmount(value.getActualOdds(), "实际倍率", true, RETURN_COMBINED_ODDS_FRACTION_DIGITS);
+        value.setCombinationId(combinationId);
+        value.setUpdateBy(SecurityUtils.getUsername());
+        value.setUpdateTime(DateUtils.getNowDate());
+        if (fx67llDortmundReturnCombinationMapper.updateActualMetrics(value) != 1) {
+            throw new ServiceException("实际执行数据保存失败，请刷新后重试！");
+        }
+        return selectCombinationById(combinationId);
+    }
+
+    /**
+     * 校验实际金额与倍率：留空合法；填写时必须为非负数，金额最多两位小数，倍率最多六位。
+     */
+    private void validateActualAmount(BigDecimal value, String label, boolean positiveWhenPresent,
+            int scale) {
+        if (value == null) {
+            return;
+        }
+        if (value.signum() < 0 || (positiveWhenPresent && value.signum() == 0)) {
+            throw new ServiceException(label + (positiveWhenPresent ? "必须大于0！" : "不能小于0！"));
+        }
+        if (value.stripTrailingZeros().scale() > scale) {
+            throw new ServiceException(label + "最多保留" + scale + "位小数！");
+        }
+        BigDecimal maximum = scale == RETURN_COMBINED_ODDS_FRACTION_DIGITS
+                ? MAX_COMBINATION_ODDS : MAX_BUSINESS_AMOUNT;
+        if (value.compareTo(maximum) > 0) {
+            throw new ServiceException(label + "超出可保存范围！");
+        }
+    }
+
+    /**
+     * 查询组合逐场倍率选择统计；先完成数据范围校验，避免通过组合主键探测他人数据。
+     */
+    @Override
+    public List<Fx67llDortmundOddsStatistic> selectOddsStatisticsByCombinationId(Long combinationId) {
+        if (combinationId == null) {
+            throw new ServiceException("回报组合主键不能为空！");
+        }
+        Fx67llDortmundReturnCombination value = fx67llDortmundReturnCombinationMapper
+                .selectFx67llDortmundReturnCombinationByCombinationId(combinationId);
+        if (value == null || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(value.getUserId()))) {
+            throw new ServiceException("回报组合不存在或没有访问权限！");
+        }
+        return fx67llDortmundReturnCombinationMapper.selectOddsStatisticsByCombinationId(combinationId);
+    }
+
+    /**
+     * 交叉复核能力只由后端模型池和部署上限决定，前端不得自行猜测。
+     */
+    @Override
+    public Fx67llDortmundCrossVerificationCapability getCrossVerificationCapability() {
+        List<String> modelPool = dortmundRuntimeProperties.getAi().getDeepseek().resolveModelPool();
+        int configuredMaximum = dortmundRuntimeProperties.getAi().getDeepseek().getMaxVerificationModels();
+        int effectiveMaximum = Math.min(DortmundModuleConfig.Ai.MAX_CROSS_VERIFICATION_MODELS,
+                Math.max(DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS, configuredMaximum));
+        int usableMaximum = modelPool.size() >= DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS
+                ? Math.min(effectiveMaximum, modelPool.size()) : effectiveMaximum;
+        Fx67llDortmundCrossVerificationCapability capability = new Fx67llDortmundCrossVerificationCapability();
+        capability.setAvailable(modelPool.size() >= DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS
+                && usableMaximum >= DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS);
+        capability.setMinModels(DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS);
+        capability.setMaxModels(Math.max(DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS, usableMaximum));
+        capability.setConfiguredModels(modelPool.size());
+        return capability;
     }
 
     private void normalizeSort(Fx67llDortmundReturnCombination query) {
@@ -2424,6 +2586,144 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
     }
 
     /**
+     * 确定本批次的模型调用顺序。
+     * <p>关闭交叉复核时返回单元素null，表示沿用适配器配置的默认主模型；开启时按后端模型池顺序确定性选取。</p>
+     */
+    private List<String> resolveVerificationModels(Fx67llDortmundReturnGenerateRequest request) {
+        if (!Boolean.TRUE.equals(request.getCrossVerificationEnabled())) {
+            return Collections.singletonList(null);
+        }
+        List<String> pool = dortmundRuntimeProperties.getAi().getDeepseek().resolveModelPool();
+        int count = request.getVerificationModelCount() == null ? 1 : request.getVerificationModelCount();
+        return new ArrayList<>(pool.subList(0, Math.min(count, pool.size())));
+    }
+
+    /**
+     * 多位模型各自按比赛规划查询后合并为每场一条检索查询。
+     * <p>同一比赛的不同模型查询文本按顺序去重并合并，元数据取更严格或更具体的首项；
+     * 最终查询数天然不超过比赛数，仍执行全局上限校验。</p>
+     */
+    private List<ReturnCombinationAiAnalysisPort.EvidenceQuery> mergeEvidenceQueries(
+            List<ModelEvidencePlan> modelPlans) {
+        LinkedHashMap<Long, List<ReturnCombinationAiAnalysisPort.EvidenceQuery>> byMatch = new LinkedHashMap<>();
+        for (ModelEvidencePlan modelPlan : modelPlans) {
+            if (modelPlan == null || modelPlan.queries == null) {
+                continue;
+            }
+            for (ReturnCombinationAiAnalysisPort.EvidenceQuery query : modelPlan.queries) {
+                byMatch.computeIfAbsent(query.getMatchId(), key -> new ArrayList<>()).add(query);
+            }
+        }
+        List<ReturnCombinationAiAnalysisPort.EvidenceQuery> merged = new ArrayList<>();
+        for (List<ReturnCombinationAiAnalysisPort.EvidenceQuery> queries : byMatch.values()) {
+            LinkedHashMap<String, ReturnCombinationAiAnalysisPort.EvidenceQuery> unique = new LinkedHashMap<>();
+            for (ReturnCombinationAiAnalysisPort.EvidenceQuery query : queries) {
+                unique.putIfAbsent(query.getQuery().trim().toLowerCase(Locale.ROOT), query);
+            }
+            ReturnCombinationAiAnalysisPort.EvidenceQuery first = unique.values().iterator().next();
+            ReturnCombinationAiAnalysisPort.EvidenceQuery normalized =
+                    new ReturnCombinationAiAnalysisPort.EvidenceQuery();
+            normalized.setMatchId(first.getMatchId());
+            List<String> queryParts = new ArrayList<>();
+            for (ReturnCombinationAiAnalysisPort.EvidenceQuery query : unique.values()) {
+                queryParts.add(query.getQuery().trim());
+            }
+            normalized.setQuery(limit(String.join("；", queryParts), MAX_QUERY_LENGTH));
+            normalized.setPurpose(limit(first.getPurpose(), MAX_PURPOSE_LENGTH));
+            normalized.setReason(limit(first.getReason(), MAX_REASON_LENGTH));
+            Integer recencyDays = null;
+            for (ReturnCombinationAiAnalysisPort.EvidenceQuery query : unique.values()) {
+                if (query.getRecencyDays() != null
+                        && (recencyDays == null || query.getRecencyDays() < recencyDays)) {
+                    recencyDays = query.getRecencyDays();
+                }
+            }
+            normalized.setRecencyDays(recencyDays);
+            normalized.setLocale(first.getLocale());
+            normalized.setRegion(first.getRegion());
+            LinkedHashSet<String> tiers = new LinkedHashSet<>();
+            for (ReturnCombinationAiAnalysisPort.EvidenceQuery query : unique.values()) {
+                if (query.getPreferredSourceTiers() != null) {
+                    tiers.addAll(query.getPreferredSourceTiers());
+                }
+            }
+            normalized.setPreferredSourceTiers(new ArrayList<>(tiers));
+            merged.add(normalized);
+        }
+        if (merged.size() > MAX_QUERIES) {
+            throw new ServiceException("多模型合并后的证据检索查询超过" + MAX_QUERIES + "条限制！");
+        }
+        return merged;
+    }
+
+    /** 固化多模型规划结果与合并后的单一检索查询集，便于复核各模型实际提出的证据缺口。 */
+    private String buildCrossEvidencePlanSnapshot(List<ModelEvidencePlan> modelPlans,
+            List<ReturnCombinationAiAnalysisPort.EvidenceQuery> mergedQueries) {
+        JSONObject snapshot = new JSONObject();
+        snapshot.put("schemaVersion", AUTO_AI_CONTRACT_VERSION);
+        snapshot.put("taskType", AI_SCENE_CODE);
+        snapshot.put("crossVerificationEnabled", true);
+        JSONArray modelValues = new JSONArray();
+        for (ModelEvidencePlan modelPlan : modelPlans) {
+            JSONObject value = new JSONObject();
+            value.put("model", modelPlan.model);
+            value.put("planningSummary", limit(modelPlan.plan.getPlanningSummary(), MAX_PLANNING_SUMMARY_LENGTH));
+            value.put("plannerRunRef", limitRunRef(modelPlan.plan.getAiRunRef()));
+            value.put("queries", modelPlan.queries);
+            modelValues.add(value);
+        }
+        snapshot.put("models", modelValues);
+        snapshot.put("mergedQueries", mergedQueries);
+        return snapshot.toJSONString();
+    }
+
+    /**
+     * 将多个模型输出分别完成同一套候选复算后按组合签名全局去重。
+     * <p>任一模型没有形成有效候选时整批失败，避免把交叉复核降级成单模型结果。</p>
+     */
+    private List<PreparedCombination> prepareModelOutputs(List<ModelAnalysisResult> results,
+            Fx67llDortmundReturnGenerateRequest request, List<Fx67llDortmundOdds> oddsList,
+            EvidenceBundle evidenceBundle, boolean evidenceRequired, Date dataAsOf) {
+        LinkedHashMap<String, PreparedCombination> unique = new LinkedHashMap<>();
+        for (ModelAnalysisResult result : results) {
+            List<PreparedCombination> modelPrepared = prepareCombinations(
+                    result.output, request, oddsList, evidenceBundle, evidenceRequired, dataAsOf);
+            if (modelPrepared.isEmpty()) {
+                throw new ServiceException("交叉复核模型" + resolvedModelLabel(result.model)
+                        + "未生成可用的回报组合，批次已整体终止！");
+            }
+            for (PreparedCombination prepared : modelPrepared) {
+                unique.putIfAbsent(prepared.signature, prepared);
+            }
+        }
+        List<PreparedCombination> merged = new ArrayList<>(unique.values());
+        merged.sort(Comparator.comparing(value -> value.combination.getDeviationAmount().abs()));
+        return merged.size() > MAX_PERSISTED_CANDIDATES
+                ? new ArrayList<>(merged.subList(0, MAX_PERSISTED_CANDIDATES)) : merged;
+    }
+
+    private String resolvedModelLabel(String model) {
+        return blank(model) ? "默认模型" : model;
+    }
+
+    /** 多模型结果快照保留每个模型独立正文、来源与候选，便于审计交叉复核过程。 */
+    private String buildCrossAiResultSnapshot(List<ModelAnalysisResult> results) {
+        JSONObject root = new JSONObject();
+        root.put("schemaVersion", AUTO_AI_CONTRACT_VERSION);
+        root.put("taskType", AI_SCENE_CODE);
+        root.put("crossVerificationEnabled", true);
+        JSONArray models = new JSONArray();
+        for (ModelAnalysisResult result : results) {
+            JSONObject value = JSON.parseObject(
+                    buildAiResultSnapshot(result.output, AUTO_AI_CONTRACT_VERSION));
+            value.put("model", result.model);
+            models.add(value);
+        }
+        root.put("models", models);
+        return root.toJSONString();
+    }
+
+    /**
      * 将AI返回的整组候选物化为可落库组合。
      * 本方法不做排列枚举或拆分投注，只校验AI给出的整组选择，按比赛和选择类型去重，再按目标偏差绝对值和候选上限裁剪。
      */
@@ -2747,7 +3047,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
      */
     private ReturnCombinationAiAnalysisPort.ReturnCombinationAiInvocation buildAiInvocation(
             Fx67llDortmundReturnGeneration generation, String operation, long timeoutMillis,
-            boolean searchAllowed, int maxQueries, int maxResultsPerQuery) {
+            boolean searchAllowed, int maxQueries, int maxResultsPerQuery, String model) {
         ReturnCombinationAiAnalysisPort.ReturnCombinationAiInvocation invocation =
                 new ReturnCombinationAiAnalysisPort.ReturnCombinationAiInvocation();
         invocation.setOperation(operation);
@@ -2757,6 +3057,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         invocation.setRequestId(limit(operation.toLowerCase() + "-" + generation.getGenerationCode()
                 + "-" + UUID.randomUUID().toString().replace("-", ""), MAX_AI_RUN_REF_LENGTH));
         invocation.setTimeoutMillis(timeoutMillis);
+        invocation.setModel(model);
         ReturnCombinationAiAnalysisPort.ToolPolicy toolPolicy =
                 new ReturnCombinationAiAnalysisPort.ToolPolicy();
         toolPolicy.setSearchAllowed(searchAllowed);
@@ -2782,6 +3083,9 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         trace.put("businessKey", invocation.getBusinessKey());
         trace.put("requestId", invocation.getRequestId());
         trace.put("timeoutMillis", invocation.getTimeoutMillis());
+        if (!blank(invocation.getModel())) {
+            trace.put("model", invocation.getModel());
+        }
         ReturnCombinationAiAnalysisPort.ToolPolicy toolPolicy = invocation.getToolPolicy();
         if (toolPolicy != null) {
             trace.put("searchAllowed", toolPolicy.getSearchAllowed());
@@ -2800,7 +3104,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
      * 批次固化不读取、绑定或修改任何组合图片。
      */
     private void persistSuccess(Fx67llDortmundReturnGeneration generation, List<PreparedCombination> prepared,
-            ReturnCombinationAiAnalysisPort.ReturnCombinationAiOutput output, EvidenceBundle evidenceBundle,
+            String aiResultSnapshot, String aiAnalysisRunRef, EvidenceBundle evidenceBundle,
             String analysisInputSnapshot, String aiCallRefs) {
         if (evidenceBundle == null || evidenceBundle.getAll().isEmpty()) {
             throw new ServiceException("自动AI证据链为空，拒绝固化回报组合！");
@@ -2808,8 +3112,9 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         if (blank(analysisInputSnapshot) || blank(aiCallRefs)) {
             throw new ServiceException("自动AI业务输入或调用审计快照为空，拒绝固化回报组合！");
         }
-        String aiResultSnapshot = buildAiResultSnapshot(output, AUTO_AI_CONTRACT_VERSION);
-        String aiAnalysisRunRef = limitRunRef(output == null ? null : output.getAiRunRef());
+        if (blank(aiResultSnapshot)) {
+            throw new ServiceException("自动AI结果快照为空，拒绝固化回报组合！");
+        }
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         Integer completed = transaction.execute(status -> {
             Fx67llDortmundReturnGeneration locked = fx67llDortmundReturnGenerationMapper
@@ -2886,7 +3191,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
     }
 
     /** 校验模式、金额精度、1至23场去重比赛、偏好维度和补充目标长度；硬边界不接受前端绕过。 */
-    private void validateRequest(Fx67llDortmundReturnGenerateRequest request) {
+    private void validateRequest(Fx67llDortmundReturnGenerateRequest request, boolean allowCrossVerification) {
         if (request == null || (!"S".equals(request.getGenerationMode())
                 && !"A".equals(request.getGenerationMode()))) {
             throw new ServiceException("回报组合生成模式不正确！");
@@ -2909,6 +3214,45 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
             throw new ServiceException("比赛列表必须包含1至" + MAX_ANALYSIS_MATCHES + "场不重复的比赛！");
         }
         request.setSupplementaryObjectives(normalizeSupplementaryObjectives(request.getSupplementaryObjectives()));
+        normalizeCrossVerification(request, allowCrossVerification);
+    }
+
+    /**
+     * 归一化多模型交叉复核参数。
+     * <p>仅内部自动分析允许开启，人工导出任务必须保持关闭；模型数量固定为2至3，
+     * 且不得超过部署模型池和配置上限。关闭时强制回写为单模型语义，避免历史请求残留字段。</p>
+     */
+    private void normalizeCrossVerification(Fx67llDortmundReturnGenerateRequest request,
+            boolean allowCrossVerification) {
+        boolean enabled = Boolean.TRUE.equals(request.getCrossVerificationEnabled());
+        if (!enabled) {
+            request.setCrossVerificationEnabled(false);
+            request.setVerificationModelCount(1);
+            return;
+        }
+        if (!allowCrossVerification) {
+            throw new ServiceException("人工AI任务不支持多模型交叉复核！");
+        }
+        List<String> modelPool = dortmundRuntimeProperties.getAi().getDeepseek().resolveModelPool();
+        if (modelPool.size() < DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS) {
+            throw new ServiceException("当前未配置至少两种可用AI模型，不能开启交叉复核！");
+        }
+        int configuredMaximum = Math.min(DortmundModuleConfig.Ai.MAX_CROSS_VERIFICATION_MODELS,
+                dortmundRuntimeProperties.getAi().getDeepseek().getMaxVerificationModels());
+        int requestedCount = request.getVerificationModelCount() == null
+                ? DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS : request.getVerificationModelCount();
+        if (requestedCount < DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS
+                || requestedCount > DortmundModuleConfig.Ai.MAX_CROSS_VERIFICATION_MODELS) {
+            throw new ServiceException("交叉复核模型数必须为"
+                    + DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS + "至"
+                    + DortmundModuleConfig.Ai.MAX_CROSS_VERIFICATION_MODELS + "！");
+        }
+        if (requestedCount > configuredMaximum || requestedCount > modelPool.size()) {
+            throw new ServiceException("当前最多支持" + Math.min(configuredMaximum, modelPool.size())
+                    + "种模型参与交叉复核！");
+        }
+        request.setCrossVerificationEnabled(true);
+        request.setVerificationModelCount(requestedCount);
     }
 
     /**
@@ -3227,6 +3571,9 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         value.put("inputAmount", request.getInputAmount());
         value.put("targetAmount", request.getTargetAmount());
         value.put("hideOdds", request.getHideOdds());
+        value.put("crossVerificationEnabled", Boolean.TRUE.equals(request.getCrossVerificationEnabled()));
+        value.put("verificationModelCount", request.getVerificationModelCount() == null
+                ? 1 : request.getVerificationModelCount());
         value.put("matchIds", request.getMatchIds());
         value.put("businessObjectives", buildBusinessObjectives(request));
         value.put("supplementaryObjectives", request.getSupplementaryObjectives());

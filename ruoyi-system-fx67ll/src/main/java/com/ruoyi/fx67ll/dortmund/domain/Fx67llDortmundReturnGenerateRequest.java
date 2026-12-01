@@ -41,6 +41,18 @@ public class Fx67llDortmundReturnGenerateRequest {
      */
     private Boolean hideOdds;
 
+    /**
+     * 是否开启内部AI多模型交叉复核。
+     * <p>默认关闭；仅内部自动分析使用，人工导出任务和主观模式均按关闭处理。</p>
+     */
+    private Boolean crossVerificationEnabled;
+
+    /**
+     * 参与交叉复核的模型数量，开启时取值2至3。
+     * <p>关闭时为1；模型按后端配置顺序确定性选取，不使用随机分配。</p>
+     */
+    private Integer verificationModelCount;
+
     public String getGenerationMode() {
         return generationMode;
     }
@@ -111,5 +123,21 @@ public class Fx67llDortmundReturnGenerateRequest {
 
     public void setHideOdds(Boolean hideOdds) {
         this.hideOdds = hideOdds;
+    }
+
+    public Boolean getCrossVerificationEnabled() {
+        return crossVerificationEnabled;
+    }
+
+    public void setCrossVerificationEnabled(Boolean crossVerificationEnabled) {
+        this.crossVerificationEnabled = crossVerificationEnabled;
+    }
+
+    public Integer getVerificationModelCount() {
+        return verificationModelCount;
+    }
+
+    public void setVerificationModelCount(Integer verificationModelCount) {
+        this.verificationModelCount = verificationModelCount;
     }
 }

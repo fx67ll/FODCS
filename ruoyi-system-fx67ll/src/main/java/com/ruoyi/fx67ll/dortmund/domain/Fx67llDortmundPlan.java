@@ -169,6 +169,11 @@ public class Fx67llDortmundPlan extends BaseEntity {
     private List<Fx67llDortmundBasicMatch> matches;
 
     /**
+     * 所有关联组合的逐场倍率选择统计（非表字段，详情由SQL聚合返回）
+     */
+    private List<Fx67llDortmundOddsStatistic> oddsStatistics;
+
+    /**
      * 关联比赛数量（非表字段，列表只读派生值）
      */
     private Integer matchCount;
@@ -428,6 +433,14 @@ public class Fx67llDortmundPlan extends BaseEntity {
         this.matchCount = matchCount;
     }
 
+    public List<Fx67llDortmundOddsStatistic> getOddsStatistics() {
+        return oddsStatistics;
+    }
+
+    public void setOddsStatistics(List<Fx67llDortmundOddsStatistic> oddsStatistics) {
+        this.oddsStatistics = oddsStatistics;
+    }
+
     public void setDelFlag(String delFlag) {
         this.delFlag = delFlag;
     }
@@ -505,6 +518,7 @@ public class Fx67llDortmundPlan extends BaseEntity {
                 .append("newMatches", getNewMatches())
                 .append("matches", getMatches())
                 .append("matchCount", getMatchCount())
+                .append("oddsStatistics", getOddsStatistics())
                 .append("createBy", getCreateBy())
                 .append("createTime", getCreateTime())
                 .append("updateBy", getUpdateBy())

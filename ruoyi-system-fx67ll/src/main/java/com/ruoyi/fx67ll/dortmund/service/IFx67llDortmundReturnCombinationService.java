@@ -3,6 +3,8 @@ package com.ruoyi.fx67ll.dortmund.service;
 import java.util.List;
 
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundReturnCombination;
+import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundCrossVerificationCapability;
+import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundOddsStatistic;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundReturnAsyncCleanupResult;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundReturnAsyncMonitor;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundReturnGenerateRequest;
@@ -140,6 +142,32 @@ public interface IFx67llDortmundReturnCombinationService {
      * @return 回报组合详情
      */
     public Fx67llDortmundReturnCombination selectCombinationById(Long combinationId);
+
+    /**
+     * 保存回报组合实际本金、实际倍率与实际回报。
+     * <p>三项均为选填；已被方案计划引用的组合禁止修改，与组合图片使用同一锁定边界。</p>
+     *
+     * @param combinationId 回报组合主键
+     * @param actualMetrics 实际执行数据
+     * @return 更新后的组合详情
+     */
+    public Fx67llDortmundReturnCombination updateActualMetrics(Long combinationId,
+            Fx67llDortmundReturnCombination actualMetrics);
+
+    /**
+     * 查询单个回报组合的逐场倍率选择统计。
+     *
+     * @param combinationId 回报组合主键
+     * @return 统计明细
+     */
+    public List<Fx67llDortmundOddsStatistic> selectOddsStatisticsByCombinationId(Long combinationId);
+
+    /**
+     * 查询当前部署的多模型交叉复核能力。
+     *
+     * @return 可用性与模型数量边界
+     */
+    public Fx67llDortmundCrossVerificationCapability getCrossVerificationCapability();
 
     /**
      * 修改回报组合采用状态

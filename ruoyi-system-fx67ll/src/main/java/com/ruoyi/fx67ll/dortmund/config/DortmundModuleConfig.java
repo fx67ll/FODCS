@@ -104,6 +104,14 @@ public final class DortmundModuleConfig {
         /** 证据规划阶段预算（毫秒），供调用契约直接使用。 */
         public static final long PLAN_TIMEOUT_MILLIS = PLAN_TIMEOUT_SECONDS * 1000L;
         /**
+         * 多模型交叉复核最少模型数；开启后至少两种模型各自规划并分析，避免只换名称不换判断。
+         */
+        public static final int MIN_CROSS_VERIFICATION_MODELS = 2;
+        /**
+         * 多模型交叉复核最大模型数；按串行调用预算控制为3种，防止批次耗时和成本无界增长。
+         */
+        public static final int MAX_CROSS_VERIFICATION_MODELS = 3;
+        /**
          * 模型网关连接超时（秒），默认 10 秒；启动时最低保留 5 秒，避免过小值直接中断建连。
          */
         public static final int CONNECT_TIMEOUT_SECONDS = 10;

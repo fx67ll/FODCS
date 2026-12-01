@@ -1,5 +1,9 @@
 package com.ruoyi.fx67ll.dortmund.config;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+
 import javax.annotation.PostConstruct;
 
 import org.slf4j.Logger;
@@ -96,6 +100,10 @@ public class DortmundRuntimeProperties {
         private String url;
         private String apiKey;
         private String model;
+        /** 同一兼容端点上的额外候选模型，仅在开启多模型交叉复核时按顺序取用。 */
+        private List<String> models = new ArrayList<>();
+        /** 单批次允许参与交叉复核的最大模型数，业务上限固定为3。 */
+        private int maxVerificationModels = DortmundModuleConfig.Ai.MAX_CROSS_VERIFICATION_MODELS;
         private boolean thinkingEnabled = DortmundModuleConfig.Ai.DEFAULT_THINKING_ENABLED;
         private String reasoningEffort = DortmundModuleConfig.Ai.DEFAULT_REASONING_EFFORT;
         private double analysisTemperature = DortmundModuleConfig.Ai.ANALYSIS_TEMPERATURE;
@@ -129,6 +137,41 @@ public class DortmundRuntimeProperties {
 
         public void setModel(String model) {
             this.model = model;
+        }
+
+        public List<String> getModels() {
+            return models;
+        }
+
+        public void setModels(List<String> models) {
+            this.models = models;
+        }
+
+        public int getMaxVerificationModels() {
+            return maxVerificationModels;
+        }
+
+        public void setMaxVerificationModels(int maxVerificationModels) {
+            this.maxVerificationModels = maxVerificationModels;
+        }
+
+        /**
+         * 返回主模型优先的去重模型池。
+         * <p>模型按配置顺序确定性选取，不引入随机分配；空白项直接忽略。</p>
+         */
+        public List<String> resolveModelPool() {
+            LinkedHashSet<String> pool = new LinkedHashSet<>();
+            if (model != null && !model.trim().isEmpty()) {
+                pool.add(model.trim());
+            }
+            if (models != null) {
+                for (String item : models) {
+                    if (item != null && !item.trim().isEmpty()) {
+                        pool.add(item.trim());
+                    }
+                }
+            }
+            return new ArrayList<>(pool);
         }
 
         public boolean isThinkingEnabled() {
@@ -239,6 +282,12 @@ public class DortmundRuntimeProperties {
                     readTimeoutSeconds, Math.max(analysisTimeoutSeconds, planTimeoutSeconds));
             readTimeoutSeconds = Math.max(readTimeoutSeconds,
                     DortmundModuleConfig.Ai.DEFAULT_READ_TIMEOUT_SECONDS);
+            if (maxVerificationModels < DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS) {
+                maxVerificationModels = DortmundModuleConfig.Ai.MIN_CROSS_VERIFICATION_MODELS;
+            }
+            if (maxVerificationModels > DortmundModuleConfig.Ai.MAX_CROSS_VERIFICATION_MODELS) {
+                maxVerificationModels = DortmundModuleConfig.Ai.MAX_CROSS_VERIFICATION_MODELS;
+            }
         }
 
         private int enforceMinimum(String key, int value, int minimum) {
@@ -418,10 +467,10 @@ public class DortmundRuntimeProperties {
                     DortmundModuleConfig.Ai.PLAN_TIMEOUT_SECONDS);
             int effectiveAnalysisTimeout = Math.max(analysisTimeoutSeconds,
                     DortmundModuleConfig.Ai.ANALYSIS_TIMEOUT_SECONDS);
-            int minimumLease = effectivePlanTimeout
+            int minimumLease = DortmundModuleConfig.Ai.MAX_CROSS_VERIFICATION_MODELS
+                    * (effectivePlanTimeout + effectiveAnalysisTimeout)
                     + Math.max(maxQueries, DortmundModuleConfig.Return.MAX_ANALYSIS_MATCHES)
                     * retrievalTimeoutSeconds
-                    + effectiveAnalysisTimeout
                     + DortmundModuleConfig.Worker.LEASE_MARGIN_SECONDS;
             if (leaseSeconds < minimumLease) {
                 log.warn("dortmund.return.generation.lease-seconds={}低于最小串行预算{}秒，运行时使用最小值。",

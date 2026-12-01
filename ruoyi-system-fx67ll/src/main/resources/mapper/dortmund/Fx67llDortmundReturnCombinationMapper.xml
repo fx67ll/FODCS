@@ -17,6 +17,9 @@
         <result property="combinedOdds" column="combined_odds"/>
         <result property="estimatedReturn" column="estimated_return"/>
         <result property="deviationAmount" column="deviation_amount"/>
+        <result property="actualPrincipal" column="actual_principal"/>
+        <result property="actualOdds" column="actual_odds"/>
+        <result property="actualReturn" column="actual_return"/>
         <result property="adoptedFlag" column="adopted_flag"/>
         <result property="reviewBy" column="review_by"/>
         <result property="reviewTime" column="review_time"/>
@@ -50,6 +53,9 @@
                c.combined_odds,
                c.estimated_return,
                c.deviation_amount,
+               c.actual_principal,
+               c.actual_odds,
+               c.actual_return,
                c.adopted_flag,
                c.review_by,
                c.review_time,
@@ -269,6 +275,39 @@
             update_time = #{updateTime}
         where combination_id = #{combinationId}
     </update>
+
+    <update id="updateActualMetrics" parameterType="Fx67llDortmundReturnCombination">
+        update fx67ll_dortmund_return_combination
+        set actual_principal = #{actualPrincipal},
+            actual_odds = #{actualOdds},
+            actual_return = #{actualReturn},
+            update_by = #{updateBy},
+            update_time = #{updateTime}
+        where combination_id = #{combinationId}
+    </update>
+
+    <select id="selectOddsStatisticsByCombinationId" parameterType="java.lang.Long"
+            resultType="Fx67llDortmundOddsStatistic">
+        select c.combination_id,
+               c.combination_code,
+               c.combination_title,
+               i.match_id,
+               m.match_code,
+               home.team_name as home_team_name,
+               away.team_name as away_team_name,
+               m.match_time,
+               i.selection_type,
+               i.odds_value_snapshot,
+               m.match_result,
+               m.odds_result
+        from fx67ll_dortmund_return_combination c
+                 join fx67ll_dortmund_return_combination_item i on i.combination_id = c.combination_id
+                 join fx67ll_dortmund_match m on m.match_id = i.match_id
+                 left join fx67ll_dortmund_team home on home.team_id = m.home_team_id
+                 left join fx67ll_dortmund_team away on away.team_id = m.away_team_id
+        where c.combination_id = #{combinationId}
+        order by i.item_sort asc, i.item_id asc
+    </select>
 
     <!-- 常规赛果或倍率赛果被人工修正后，旧核验结论立即失效，必须由用户重新核验。 -->
     <update id="resetVerificationByMatchId">

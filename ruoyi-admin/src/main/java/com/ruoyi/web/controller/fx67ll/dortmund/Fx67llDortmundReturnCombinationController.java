@@ -49,7 +49,8 @@ public class Fx67llDortmundReturnCombinationController extends BaseController {
     /** 组合导出字段白名单；证据链体积大且仅服务自动AI复核，不纳入通用数据导出。 */
     private static final String[] COMBINATION_EXPORT_COLUMNS = {
             "combinationId", "generationId", "combinationCode", "combinationTitle", "combinationReason",
-            "combinedOdds", "estimatedReturn", "deviationAmount", "adoptedFlag", "reviewBy", "reviewTime",
+            "combinedOdds", "estimatedReturn", "deviationAmount", "actualPrincipal", "actualOdds", "actualReturn",
+            "adoptedFlag", "reviewBy", "reviewTime",
             "verificationStatus", "verifyBy", "verifyTime", "combinationRemark", "aiConfidence", "riskNotes",
             "userId", "createBy", "createTime", "updateBy", "updateTime"
     };
@@ -71,6 +72,15 @@ public class Fx67llDortmundReturnCombinationController extends BaseController {
     @GetMapping("/business-objectives")
     public AjaxResult businessObjectives() {
         return success(fx67llDortmundReturnCombinationService.getPredefinedBusinessObjectives());
+    }
+
+    /**
+     * 查询多模型交叉复核能力；模型池不足两种时前端保持开关关闭。
+     */
+    @PreAuthorize("@ss.hasPermi('dortmund:return:generate')")
+    @GetMapping("/cross-verification-capability")
+    public AjaxResult crossVerificationCapability() {
+        return success(fx67llDortmundReturnCombinationService.getCrossVerificationCapability());
     }
 
     /**
@@ -205,12 +215,41 @@ public class Fx67llDortmundReturnCombinationController extends BaseController {
     }
 
     /**
+     * APP 保存回报组合实际本金、实际倍率与实际回报。
+     * <p>不依赖管理端菜单权限，但服务层仍执行当前用户数据范围与方案引用锁定校验。</p>
+     */
+    @Log(title = "APP 回报组合实际执行数据", businessType = BusinessType.UPDATE)
+    @PostMapping("/updateReturnCombinationActualForApp/{combinationId:\\d+}")
+    public AjaxResult updateReturnCombinationActualForApp(@PathVariable("combinationId") Long combinationId,
+            @RequestBody Fx67llDortmundReturnCombination actualMetrics) {
+        return success(fx67llDortmundReturnCombinationService.updateActualMetrics(combinationId, actualMetrics));
+    }
+
+    /**
      * 获取回报组合详情
      */
     @PreAuthorize("@ss.hasPermi('dortmund:return:query')")
     @GetMapping("/{combinationId:\\d+}")
     public AjaxResult getInfo(@PathVariable("combinationId") Long combinationId) {
         return success(fx67llDortmundReturnCombinationService.selectCombinationById(combinationId));
+    }
+
+    /** 查询单条回报组合的逐场倍率选择统计。 */
+    @PreAuthorize("@ss.hasPermi('dortmund:return:query')")
+    @GetMapping("/{combinationId:\\d+}/odds-statistics")
+    public AjaxResult oddsStatistics(@PathVariable("combinationId") Long combinationId) {
+        return success(fx67llDortmundReturnCombinationService
+                .selectOddsStatisticsByCombinationId(combinationId));
+    }
+
+    /** 保存实际执行数据；保存后返回完整详情，前端无需二次刷新。 */
+    @PreAuthorize("@ss.hasPermi('dortmund:return:review')")
+    @Log(title = "Dortmund回报组合实际执行数据", businessType = BusinessType.UPDATE)
+    @RepeatSubmit
+    @PostMapping("/{combinationId:\\d+}/actual")
+    public AjaxResult updateActualMetrics(@PathVariable("combinationId") Long combinationId,
+            @RequestBody Fx67llDortmundReturnCombination actualMetrics) {
+        return success(fx67llDortmundReturnCombinationService.updateActualMetrics(combinationId, actualMetrics));
     }
 
     /**
