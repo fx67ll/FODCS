@@ -30,9 +30,10 @@ public interface IFx67llDortmundReturnCombinationService {
      * <p>返回值只包含所有批次共享的固定约束，不包含用户补充目标、组合偏好或模式派生规则；
      * 前端据此展示只读约束说明，接口异常时使用模块公共配置兜底。</p>
      *
+     * @param candidateCount 固定候选数量；null表示弹性数量
      * @return 预定义业务目标快照副本
      */
-    public List<String> getPredefinedBusinessObjectives();
+    public List<String> getPredefinedBusinessObjectives(Integer candidateCount);
 
     /**
      * 生成回报组合
@@ -145,7 +146,7 @@ public interface IFx67llDortmundReturnCombinationService {
 
     /**
      * 保存回报组合实际本金、实际倍率与实际回报。
-     * <p>三项均为选填；已被方案计划引用的组合禁止修改，与组合图片使用同一锁定边界。</p>
+     * <p>三项均为选填；已被方案计划引用的组合禁止修改实际执行数据，方案关联不锁定组合图片维护。</p>
      *
      * @param combinationId 回报组合主键
      * @param actualMetrics 实际执行数据

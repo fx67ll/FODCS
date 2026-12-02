@@ -70,8 +70,8 @@ public class Fx67llDortmundReturnCombinationController extends BaseController {
      */
     @PreAuthorize("@ss.hasPermi('dortmund:return:generate')")
     @GetMapping("/business-objectives")
-    public AjaxResult businessObjectives() {
-        return success(fx67llDortmundReturnCombinationService.getPredefinedBusinessObjectives());
+    public AjaxResult businessObjectives(@RequestParam(value = "candidateCount", required = false) Integer candidateCount) {
+        return success(fx67llDortmundReturnCombinationService.getPredefinedBusinessObjectives(candidateCount));
     }
 
     /**

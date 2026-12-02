@@ -212,6 +212,9 @@ public interface ReturnCombinationAiAnalysisPort {
         /** 用户临时补充的业务目标；与后端预定义目标并列生效，不覆盖businessObjectives */
         private List<String> supplementaryObjectives;
 
+        /** 内部自动分析要求的候选数量；null表示由AI在1至10条内弹性决定。 */
+        private Integer candidateCount;
+
         /** 提交时冻结的比赛、球队、球队标签和信息点上下文 */
         private ReturnCombinationAiBusinessContext businessContext;
 
@@ -299,6 +302,14 @@ public interface ReturnCombinationAiAnalysisPort {
 
         public void setSupplementaryObjectives(List<String> supplementaryObjectives) {
             this.supplementaryObjectives = supplementaryObjectives;
+        }
+
+        public Integer getCandidateCount() {
+            return candidateCount;
+        }
+
+        public void setCandidateCount(Integer candidateCount) {
+            this.candidateCount = candidateCount;
         }
 
         public ReturnCombinationAiBusinessContext getBusinessContext() {

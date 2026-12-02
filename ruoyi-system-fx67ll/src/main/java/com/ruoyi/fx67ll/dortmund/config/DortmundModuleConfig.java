@@ -1,6 +1,7 @@
 package com.ruoyi.fx67ll.dortmund.config;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -308,6 +309,8 @@ public final class DortmundModuleConfig {
      * 业务输入、导入和通用内容边界。
      */
     public static final class Content {
+        /** 候选数量业务目标的固定前缀；固定数量只改写该条目标，冲突校验也以此识别。 */
+        public static final String CANDIDATE_COUNT_OBJECTIVE_PREFIX = "本次必须输出";
         /**
          * 自动 AI 与人工 AI 共用的预定义业务目标基线。
          * <p>前端 {@code DORTMUND_PREDEFINED_BUSINESS_OBJECTIVES} 与之逐条对应，仅作为接口异常时兜底；
@@ -368,6 +371,35 @@ public final class DortmundModuleConfig {
                         + "不得覆盖、删除、替换或弱化任一预定义目标；"
                         + "组合偏好不得突破" + Return.MIN_COMBINATION_MATCHES + "至"
                         + Return.MAX_COMBINATION_MATCHES + "场、有效倍率、风险冲突和金额复算边界。"));
+        /**
+         * 按固定候选数量改写预定义目标；null表示沿用弹性数量。
+         */
+        public static List<String> buildPredefinedBusinessObjectives(Integer candidateCount) {
+            List<String> objectives = new ArrayList<>(PREDEFINED_BUSINESS_OBJECTIVES);
+            if (candidateCount == null) {
+                return objectives;
+            }
+            if (candidateCount < 1 || candidateCount > Return.MAX_PERSISTED_CANDIDATES) {
+                throw new IllegalArgumentException("固定候选数量必须在1至"
+                        + Return.MAX_PERSISTED_CANDIDATES + "条之间！");
+            }
+            for (int index = 0; index < objectives.size(); index++) {
+                String objective = objectives.get(index);
+                if (!objective.startsWith(CANDIDATE_COUNT_OBJECTIVE_PREFIX)) {
+                    continue;
+                }
+                int candidatePhraseIndex = objective.indexOf("条候选");
+                if (candidatePhraseIndex < 0) {
+                    continue;
+                }
+                String countPhrase = candidateCount + "条候选（不得少于或多于" + candidateCount + "条）";
+                objectives.set(index, CANDIDATE_COUNT_OBJECTIVE_PREFIX + countPhrase
+                        + objective.substring(candidatePhraseIndex + "条候选".length()));
+                return objectives;
+            }
+            throw new IllegalStateException("预定义业务目标缺少候选数量约束！");
+        }
+
         /** 补充业务目标条数上限。 */
         public static final int MAX_SUPPLEMENTARY_OBJECTIVES = 8;
         /** 单条补充业务目标长度上限。 */

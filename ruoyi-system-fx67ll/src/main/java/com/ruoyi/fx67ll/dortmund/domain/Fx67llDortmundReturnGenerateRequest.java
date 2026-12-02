@@ -53,6 +53,13 @@ public class Fx67llDortmundReturnGenerateRequest {
      */
     private Integer verificationModelCount;
 
+    /**
+     * 内部自动分析要求AI返回的候选数量。
+     * <p>null表示弹性模式，沿用1至10条候选；非空时必须为1至10，并在校验去重后按该数量交付。
+     * 人工导出任务固定为null，不参与该配置。</p>
+     */
+    private Integer candidateCount;
+
     public String getGenerationMode() {
         return generationMode;
     }
@@ -139,5 +146,13 @@ public class Fx67llDortmundReturnGenerateRequest {
 
     public void setVerificationModelCount(Integer verificationModelCount) {
         this.verificationModelCount = verificationModelCount;
+    }
+
+    public Integer getCandidateCount() {
+        return candidateCount;
+    }
+
+    public void setCandidateCount(Integer candidateCount) {
+        this.candidateCount = candidateCount;
     }
 }

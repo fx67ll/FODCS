@@ -210,13 +210,18 @@ public class DeepSeekReturnCombinationAnalyzer implements ReturnCombinationAiAna
     private List<JSONObject> buildAnalysisMessages(ReturnCombinationAiInput input) {
         List<JSONObject> messages = new ArrayList<>();
         JSONObject systemMessage = new JSONObject();
+        // 固定模式要求模型按用户指定数量交付；弹性模式保留原有1至10条策略。
+        String candidateCountInstruction = input != null && input.getCandidateCount() != null
+                ? "Generate exactly " + input.getCandidateCount()
+                        + " candidates and do not return fewer or more"
+                : "Generate 1 to " + DortmundModuleConfig.Return.MAX_PERSISTED_CANDIDATES + " candidates";
         systemMessage.put("role", "system");
         systemMessage.put("content", String.join("\n",
                 "You are a football parlay risk analyst. Return strict JSON only and no markdown.",
                 "Required top level: {schemaVersion:'2.1',taskType:'DORTMUND_RETURN_COMBINATION',aiSource,analysisContent,candidates}.",
                 "aiSource is required and must be the actual model/source identifier of the model producing this response. DEEPSEEK and DOUBAO are examples only; do not copy an example when it is not your own source. Use a short uppercase ASCII identifier and never use a generic AI label. The backend prepends it to every saved title, so do not add a source tag inside candidate titles.",
-                "Each candidate: {title,reason,confidence,riskNotes,evidenceChain:[factors],selections:[selections]}. title, reason, confidence and riskNotes are required. Generate 1 to "
-                        + DortmundModuleConfig.Return.MAX_PERSISTED_CANDIDATES + " candidates, each with "
+                "Each candidate: {title,reason,confidence,riskNotes,evidenceChain:[factors],selections:[selections]}. title, reason, confidence and riskNotes are required. "
+                        + candidateCountInstruction + ", each with "
                         + DortmundModuleConfig.Return.MIN_COMBINATION_MATCHES + " to "
                         + DortmundModuleConfig.Return.MAX_COMBINATION_MATCHES + " unique matches.",
                 "selectionType is HW, DR, AW, HH, HD or HA. matchId and selectionType must come from input.odds. Never invent matches, teams, tags, info points, evidence, URLs or facts.",

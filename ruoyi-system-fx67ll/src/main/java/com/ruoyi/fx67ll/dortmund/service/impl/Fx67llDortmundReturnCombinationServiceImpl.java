@@ -328,8 +328,8 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
      * 返回副本避免调用方修改服务内部基线。</p>
      */
     @Override
-    public List<String> getPredefinedBusinessObjectives() {
-        return new ArrayList<>(buildBaseBusinessObjectives());
+    public List<String> getPredefinedBusinessObjectives(Integer candidateCount) {
+        return new ArrayList<>(buildBaseBusinessObjectives(normalizeCandidateCountValue(candidateCount)));
     }
 
     /**
@@ -1343,6 +1343,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         request.setTargetAmount(value.getBigDecimal("targetAmount"));
         request.setCrossVerificationEnabled(value.getBoolean("crossVerificationEnabled"));
         request.setVerificationModelCount(value.getInteger("verificationModelCount"));
+        request.setCandidateCount(value.getInteger("candidateCount"));
         request.setPreferenceCode(value.getString("preferenceCode"));
         JSONObject preferenceDimensions = value.getJSONObject("preferenceDimensions");
         if (preferenceDimensions != null && !preferenceDimensions.isEmpty()) {
@@ -1397,12 +1398,16 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
     }
 
     private List<String> buildBaseBusinessObjectives() {
+        return buildBaseBusinessObjectives(null);
+    }
+
+    private List<String> buildBaseBusinessObjectives(Integer candidateCount) {
         // 固定目标统一维护在模块配置中，自动分析、人工导出和冲突校验共用同一份文案，避免多处漂移。
-        return new ArrayList<>(DortmundModuleConfig.Content.PREDEFINED_BUSINESS_OBJECTIVES);
+        return new ArrayList<>(DortmundModuleConfig.Content.buildPredefinedBusinessObjectives(candidateCount));
     }
 
     private List<String> buildBusinessObjectives(Fx67llDortmundReturnGenerateRequest request) {
-        List<String> objectives = buildBaseBusinessObjectives();
+        List<String> objectives = buildBaseBusinessObjectives(request.getCandidateCount());
         objectives.add(buildPreferenceObjective(request.getPreferenceDimensions()));
         if ("S".equals(request.getGenerationMode())) {
             objectives.add("Subjective Mode必须原样尊重输入中的手工权重，高权重代表用户更认可的选择，AI不得调整或改写；"
@@ -1420,7 +1425,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
      * 人工交换契约1.0不包含证据链字段，因此业务目标不得要求第三方AI返回平台内部证据因子。
      */
     private List<String> buildManualBusinessObjectives(Fx67llDortmundReturnGenerateRequest request) {
-        List<String> objectives = buildBaseBusinessObjectives();
+        List<String> objectives = buildBaseBusinessObjectives(null);
         objectives.add(buildPreferenceObjective(request.getPreferenceDimensions()));
         if ("S".equals(request.getGenerationMode())) {
             objectives.add("Subjective Mode必须原样尊重输入中的手工权重，不得调整或改写；"
@@ -1447,6 +1452,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         aiInput.setOdds(buildAiOddsList(snapshot.odds, request.getGenerationMode(), request.getHideOdds()));
         aiInput.setBusinessObjectives(snapshot.businessObjectives);
         aiInput.setSupplementaryObjectives(snapshot.supplementaryObjectives);
+        aiInput.setCandidateCount(request.getCandidateCount());
         aiInput.setBusinessContext(snapshot.businessContext);
         return aiInput;
     }
@@ -1890,7 +1896,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
     /**
      * 保存实际执行数据。
      * <p>只更新三项实际口径与审计字段，不参与组合倍率、预计回报和偏差的既有公式。
-     * 组合一旦被方案计划引用即永久锁定，与图片上传规则保持一致。</p>
+     * 组合一旦被方案计划引用即永久锁定三项实际执行数据；方案关联不锁定图片上传与维护。</p>
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -2698,8 +2704,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         }
         List<PreparedCombination> merged = new ArrayList<>(unique.values());
         merged.sort(Comparator.comparing(value -> value.combination.getDeviationAmount().abs()));
-        return merged.size() > MAX_PERSISTED_CANDIDATES
-                ? new ArrayList<>(merged.subList(0, MAX_PERSISTED_CANDIDATES)) : merged;
+        return applyCandidateCountLimit(merged, request.getCandidateCount());
     }
 
     private String resolvedModelLabel(String model) {
@@ -2757,8 +2762,21 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         }
         List<PreparedCombination> result = new ArrayList<>(unique.values());
         result.sort(Comparator.comparing(value -> value.combination.getDeviationAmount().abs()));
-        return result.size() > MAX_PERSISTED_CANDIDATES
-                ? new ArrayList<>(result.subList(0, MAX_PERSISTED_CANDIDATES)) : result;
+        return applyCandidateCountLimit(result, request.getCandidateCount());
+    }
+
+    /**
+     * 按请求数量裁剪候选；固定数量模式下，校验和去重后不足目标数量时整批失败。
+     * <p>弹性模式继续最多保留10条，不因模型返回较少候选而中断。</p>
+     */
+    private List<PreparedCombination> applyCandidateCountLimit(List<PreparedCombination> candidates,
+            Integer candidateCount) {
+        int limit = candidateCount == null ? MAX_PERSISTED_CANDIDATES : candidateCount;
+        if (candidateCount != null && candidates.size() < candidateCount) {
+            throw new ServiceException("AI有效候选数量不足：要求" + candidateCount
+                    + "条，校验去重后仅" + candidates.size() + "条！");
+        }
+        return candidates.size() > limit ? new ArrayList<>(candidates.subList(0, limit)) : candidates;
     }
 
     /**
@@ -3215,6 +3233,31 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         }
         request.setSupplementaryObjectives(normalizeSupplementaryObjectives(request.getSupplementaryObjectives()));
         normalizeCrossVerification(request, allowCrossVerification);
+        normalizeCandidateCount(request, allowCrossVerification);
+    }
+
+    /**
+     * 归一化自动AI候选数量。
+     * <p>人工导出任务必须保持弹性契约并使用null；内部自动分析可指定1至10条，
+     * 最终数量在AI输出校验、去重和排序后强制满足。null仍表示沿用原有1至10条弹性策略。</p>
+     */
+    private void normalizeCandidateCount(Fx67llDortmundReturnGenerateRequest request,
+            boolean allowCandidateCount) {
+        if (!allowCandidateCount) {
+            request.setCandidateCount(null);
+            return;
+        }
+        request.setCandidateCount(normalizeCandidateCountValue(request.getCandidateCount()));
+    }
+
+    private Integer normalizeCandidateCountValue(Integer candidateCount) {
+        if (candidateCount == null) {
+            return null;
+        }
+        if (candidateCount < 1 || candidateCount > MAX_PERSISTED_CANDIDATES) {
+            throw new ServiceException("AI候选数量必须为1至" + MAX_PERSISTED_CANDIDATES + "条！");
+        }
+        return candidateCount;
     }
 
     /**
@@ -3481,6 +3524,9 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
             if (predefinedKeys.contains(objectiveKey)) {
                 throw new ServiceException("补充业务目标与预定义业务目标重复，请填写本次分析特有的补充要求！");
             }
+            if (isCandidateCountObjective(value)) {
+                throw new ServiceException("补充业务目标不得重新定义候选数量，该约束由系统按当前配置生成！");
+            }
             if (value.length() > MAX_SUPPLEMENTARY_OBJECTIVE_LENGTH) {
                 throw new ServiceException("每条补充业务目标不能超过"
                         + MAX_SUPPLEMENTARY_OBJECTIVE_LENGTH + "个字符！");
@@ -3496,6 +3542,15 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
                     + MAX_SUPPLEMENTARY_OBJECTIVES_TOTAL_LENGTH + "个字符！");
         }
         return normalized;
+    }
+
+    /**
+     * 判断补充目标是否试图覆盖动态候选数量约束；候选数量只能由受控配置生成。
+     */
+    private boolean isCandidateCountObjective(String value) {
+        return value != null
+                && value.startsWith(DortmundModuleConfig.Content.CANDIDATE_COUNT_OBJECTIVE_PREFIX)
+                && value.contains("条候选");
     }
 
     /**
@@ -3574,6 +3629,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         value.put("crossVerificationEnabled", Boolean.TRUE.equals(request.getCrossVerificationEnabled()));
         value.put("verificationModelCount", request.getVerificationModelCount() == null
                 ? 1 : request.getVerificationModelCount());
+        value.put("candidateCount", request.getCandidateCount());
         value.put("matchIds", request.getMatchIds());
         value.put("businessObjectives", buildBusinessObjectives(request));
         value.put("supplementaryObjectives", request.getSupplementaryObjectives());
