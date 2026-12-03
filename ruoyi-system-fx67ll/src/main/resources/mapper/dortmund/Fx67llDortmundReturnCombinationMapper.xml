@@ -142,6 +142,7 @@
             resultMap="Fx67llDortmundReturnCombinationResult">
         <include refid="selectFx67llDortmundReturnCombinationListVo"/>
         <where>
+            and g.generation_mode &lt;&gt; 'M'
             <if test="combinationId != null">and c.combination_id = #{combinationId}</if>
             <if test="generationId != null">and c.generation_id = #{generationId}</if>
             <if test="generationMode != null and generationMode != ''">and g.generation_mode = #{generationMode}</if>
@@ -390,5 +391,101 @@
     <delete id="deleteByGenerationId">
         delete from fx67ll_dortmund_return_combination
         where generation_id = #{generationId}
+    </delete>
+    <select id="selectManualCombinationByCombinationId" resultMap="Fx67llDortmundReturnCombinationResult">
+        select c.*,
+               g.generation_code,
+               g.generation_mode,
+               g.generation_status,
+               g.result_source,
+               (select count(1)
+                from fx67ll_dortmund_return_combination_item i
+                where i.combination_id = c.combination_id) as match_count,
+               (select count(1)
+                from fx67ll_dortmund_return_image ri
+                where ri.combination_id = c.combination_id
+                  and ri.image_state = 'B') as image_count
+        from fx67ll_dortmund_return_combination c
+                 join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
+        where c.combination_id = #{combinationId}
+          and g.generation_mode = 'M'
+    </select>
+
+    <select id="selectManualCombinationsByPlanId" resultMap="Fx67llDortmundReturnCombinationResult">
+        select c.*,
+               g.generation_code,
+               g.generation_mode,
+               g.generation_status,
+               g.result_source,
+               (select count(1)
+                from fx67ll_dortmund_return_combination_item i
+                where i.combination_id = c.combination_id) as match_count,
+               (select count(1)
+                from fx67ll_dortmund_return_image ri
+                where ri.combination_id = c.combination_id
+                  and ri.image_state = 'B') as image_count
+        from fx67ll_dortmund_plan_return_rel pr
+                 join fx67ll_dortmund_return_combination c on c.combination_id = pr.combination_id
+                 join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
+        where pr.plan_id = #{planId}
+          and g.generation_mode = 'M'
+        order by pr.rel_sort asc, pr.rel_id asc
+    </select>
+
+    <select id="selectManualCombinationIdsByPlanId" resultType="java.lang.Long">
+        select c.combination_id
+        from fx67ll_dortmund_plan_return_rel pr
+                 join fx67ll_dortmund_return_combination c on c.combination_id = pr.combination_id
+                 join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
+        where pr.plan_id = #{planId}
+          and g.generation_mode = 'M'
+        order by pr.rel_sort asc, pr.rel_id asc
+    </select>
+
+    <select id="selectManualCombinationIdsByPlanIds" resultType="java.lang.Long">
+        select c.combination_id
+        from fx67ll_dortmund_plan_return_rel pr
+                 join fx67ll_dortmund_return_combination c on c.combination_id = pr.combination_id
+                 join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
+        where pr.plan_id in
+        <foreach collection="planIds" item="planId" open="(" separator="," close=")">
+            #{planId}
+        </foreach>
+          and g.generation_mode = 'M'
+    </select>
+
+    <insert id="insertManualCombination" parameterType="Fx67llDortmundReturnCombination"
+            useGeneratedKeys="true" keyProperty="combinationId">
+        insert into fx67ll_dortmund_return_combination
+        (generation_id, combination_code, combination_title, combination_reason, combined_odds, estimated_return,
+         actual_principal, actual_odds, actual_return, deviation_amount, adopted_flag, review_by, review_time,
+         user_id, create_by, create_time, update_by, update_time)
+        values
+        (#{generationId}, #{combinationCode}, #{combinationTitle}, null, #{combinedOdds}, #{estimatedReturn},
+         #{actualPrincipal}, #{actualOdds}, #{actualReturn}, #{deviationAmount}, 'Y', #{reviewBy}, #{reviewTime},
+         #{userId}, #{createBy}, #{createTime}, #{updateBy}, #{updateTime})
+    </insert>
+
+    <update id="updateManualCombination" parameterType="Fx67llDortmundReturnCombination">
+        update fx67ll_dortmund_return_combination
+        set combination_title = #{combinationTitle},
+            combined_odds = #{combinedOdds},
+            estimated_return = #{estimatedReturn},
+            actual_principal = #{actualPrincipal},
+            actual_odds = #{actualOdds},
+            actual_return = #{actualReturn},
+            deviation_amount = #{deviationAmount},
+            review_by = #{reviewBy},
+            review_time = #{reviewTime},
+            update_by = #{updateBy},
+            update_time = #{updateTime}
+        where combination_id = #{combinationId}
+          and generation_id = #{generationId}
+          and adopted_flag = 'Y'
+    </update>
+
+    <delete id="deleteManualCombination">
+        delete from fx67ll_dortmund_return_combination
+        where combination_id = #{combinationId}
     </delete>
 </mapper>

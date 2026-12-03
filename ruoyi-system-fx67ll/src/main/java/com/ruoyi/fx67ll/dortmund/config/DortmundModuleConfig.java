@@ -659,6 +659,7 @@ public final class DortmundModuleConfig {
         public static final String STATUS_MANUAL_PENDING = "3";
         public static final String RESULT_SOURCE_AUTO = "A";
         public static final String RESULT_SOURCE_MANUAL = "M";
+        public static final String RESULT_SOURCE_LIGHT = "L";
         public static final String EVIDENCE_STATUS_NOT_APPLICABLE = "N";
         public static final String EVIDENCE_STATUS_PLANNING = "P";
         public static final String EVIDENCE_STATUS_READY = "R";

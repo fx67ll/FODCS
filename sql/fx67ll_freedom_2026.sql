@@ -224,7 +224,7 @@ CREATE TABLE `fx67ll_dortmund_odds` (
 CREATE TABLE `fx67ll_dortmund_return_generation` (
   `generation_id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '生成批次唯一标识（主键）',
   `generation_code` varchar(23) NOT NULL COMMENT '生成批次业务编码（用户内唯一）',
-  `generation_mode` char(1) NOT NULL COMMENT '生成模式（S-主观模式，A-AI辅助模式）',
+  `generation_mode` char(1) NOT NULL COMMENT '生成模式（S-主观模式，A-AI辅助模式，M-手动补充模式）',
   `input_amount` decimal(14,2) NOT NULL COMMENT '基础金额',
   `target_amount` decimal(14,2) NOT NULL COMMENT '目标金额',
   `request_snapshot` mediumtext NOT NULL COMMENT '业务输入JSON快照（不含AI治理元数据）',
@@ -240,7 +240,7 @@ CREATE TABLE `fx67ll_dortmund_return_generation` (
   `attempt_count` int(11) NOT NULL DEFAULT 0 COMMENT '已尝试次数（含当前执行）',
   `max_attempts` int(11) NOT NULL DEFAULT 3 COMMENT '最大尝试次数',
   `next_retry_time` datetime DEFAULT NULL COMMENT '下次允许重试时间',
-  `result_source` char(1) NOT NULL DEFAULT 'A' COMMENT '结果来源（A-自动AI，M-人工AI处理）',
+  `result_source` char(1) NOT NULL DEFAULT 'A' COMMENT '结果来源（A-自动AI，M-人工AI处理，L-手动补充模式）',
   `manual_import_by` varchar(64) DEFAULT NULL COMMENT '人工导入操作人用户名',
   `manual_import_time` datetime DEFAULT NULL COMMENT '人工导入完成时间',
   `data_as_of` datetime NOT NULL COMMENT '业务快照数据截止时间（受理批次时冻结）',
@@ -376,6 +376,7 @@ CREATE TABLE `fx67ll_dortmund_return_combination_item` (
 CREATE TABLE `fx67ll_dortmund_return_image` (
   `image_id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '图片登记唯一标识（主键）',
   `combination_id` bigint(20) DEFAULT NULL COMMENT '关联的回报组合ID；T状态未绑定时为空，B状态必须指向已采用组合',
+  `item_id` bigint(20) DEFAULT NULL COMMENT '关联的组合明细ID；M模式必须指向具体比赛倍率明细，S/A模式为空',
   `object_key` varchar(512) NOT NULL COMMENT 'RuoYi返回的相对对象键，全局唯一，不保存服务器绝对路径',
   `original_name` varchar(255) DEFAULT NULL COMMENT '上传原始文件名',
   `content_type` varchar(128) DEFAULT NULL COMMENT '文件MIME类型',
@@ -393,10 +394,12 @@ CREATE TABLE `fx67ll_dortmund_return_image` (
   PRIMARY KEY (`image_id`),
   UNIQUE KEY `uk_return_image_object_key` (`object_key`) COMMENT '对象键全局唯一',
   KEY `idx_return_image_combination_state` (`combination_id`, `image_state`) COMMENT '组合+状态索引（详情、计数与按组合清理）',
+  KEY `idx_return_image_item_state` (`item_id`, `image_state`) COMMENT '明细+状态索引（M模式按明细计数与清理）',
   KEY `idx_return_image_user_state_time` (`user_id`, `image_state`, `create_time`) COMMENT '用户+状态+上传时间索引',
   KEY `idx_return_image_cleanup_expire` (`image_state`, `expire_time`) COMMENT 'T状态过期回收索引',
   KEY `idx_return_image_cleanup_retry` (`image_state`, `next_retry_time`) COMMENT 'D/Q状态重试回收索引',
-  FOREIGN KEY (`combination_id`) REFERENCES `fx67ll_dortmund_return_combination` (`combination_id`) ON DELETE RESTRICT
+  FOREIGN KEY (`combination_id`) REFERENCES `fx67ll_dortmund_return_combination` (`combination_id`) ON DELETE RESTRICT,
+  FOREIGN KEY (`item_id`) REFERENCES `fx67ll_dortmund_return_combination_item` (`item_id`) ON DELETE RESTRICT
 ) ENGINE=innodb DEFAULT CHARSET=utf8mb4 COMMENT='回报组合图片登记与孤儿回收表';
 
 -- ----------------------------
@@ -405,14 +408,12 @@ CREATE TABLE `fx67ll_dortmund_return_image` (
 CREATE TABLE `fx67ll_dortmund_plan` (
   `plan_id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '方案计划唯一标识（主键）',
   `plan_content` varchar(1023) NOT NULL COMMENT '正文',
-  `plan_expected_principal` decimal(24,2) DEFAULT NULL COMMENT '方案预计本金（手工修正值；空表示使用关联组合自动汇总的预计本金，最多22位整数与2位小数）',
-  `plan_expected_odds` decimal(24,6) DEFAULT NULL COMMENT '方案预计倍率（仅手工填写或由关联组合带出后修正；空表示尚未填写，最多18位整数与6位小数）',
-  `plan_expected_return` decimal(24,2) DEFAULT NULL COMMENT '方案预计回报（手工覆盖值；空表示使用自动预计回报，最多22位整数与2位小数）',
-  `plan_actual_principal` decimal(24,2) NOT NULL COMMENT '方案实际本金（仅手工填写，必填，最多22位整数与2位小数）',
-  `plan_actual_return` decimal(24,2) NOT NULL COMMENT '方案实际回报（仅手工填写，必填，允许为0，最多22位整数与2位小数）',
-  `plan_actual_odds` decimal(24,6) NOT NULL COMMENT '方案实际倍率（仅手工填写，必填，允许为0，最多18位整数与6位小数）',
-  `calculated_expected_principal` decimal(24,2) DEFAULT NULL COMMENT '按关联组合自动计算的预计本金，写入前校验上限',
-  `calculated_expected_return` decimal(24,2) DEFAULT NULL COMMENT '按关联组合自动计算的预计回报，写入前校验上限',
+  `plan_expected_principal` decimal(24,2) DEFAULT NULL COMMENT '方案预计本金前端自动汇总或手工修正后的最终确认值，最多22位整数与2位小数',
+  `plan_expected_odds` decimal(24,6) DEFAULT NULL COMMENT '方案预计倍率前端自动汇总或手工修正后的最终确认值，最多18位整数与6位小数',
+  `plan_expected_return` decimal(24,2) DEFAULT NULL COMMENT '方案预计回报前端自动汇总或手工修正后的最终确认值，最多22位整数与2位小数',
+  `plan_actual_principal` decimal(24,2) NOT NULL COMMENT '方案实际本金前端自动汇总或手工修正后的最终确认值，必填，最多22位整数与2位小数',
+  `plan_actual_return` decimal(24,2) NOT NULL COMMENT '方案实际回报前端自动汇总或手工修正后的最终确认值，必填，允许为0',
+  `plan_actual_odds` decimal(24,6) NOT NULL COMMENT '方案实际倍率前端自动汇总或手工修正后的最终确认值，必填，允许为0',
   `summary_content` mediumtext COMMENT '最近一次成功保存的方案计划摘要正文',
   `summary_update_flag` char(1) NOT NULL DEFAULT 'Y' COMMENT '摘要更新标记（Y-需要刷新，N-与当前数据一致）',
   `summary_update_time` datetime DEFAULT NULL COMMENT '最近一次成功保存摘要正文的时间',
@@ -625,12 +626,13 @@ insert into sys_dict_data values(71, 6,  '让分客胜',        'HA', 'fx67ll_do
 -- 回报生成模式枚举项
 insert into sys_dict_data values(72, 1,  '主观模式',        'S',  'fx67ll_dortmund_generation_mode',    '',   '',     'N', '0', 'admin', sysdate(), '', null, '主观模式');
 insert into sys_dict_data values(73, 2,  'AI辅助模式',      'A',  'fx67ll_dortmund_generation_mode',    '',   '',     'N', '0', 'admin', sysdate(), '', null, 'AI辅助模式');
+insert into sys_dict_data values(74, 3,  '手动补充模式',    'M',  'fx67ll_dortmund_generation_mode',    '',   '',     'N', '0', 'admin', sysdate(), '', null, '手动补充模式');
 
 -- AI统一状态枚举项（0/1/2 保持历史编码；生成、分析、评分及公开文本检测、审核、发布的 0/1/2 共用）
-insert into sys_dict_data values(74, 1,  '处理中',          '0',  'fx67ll_ai_analysis_status',            '',   '',     'N', '0', 'admin', sysdate(), '', null, '处理中');
-insert into sys_dict_data values(75, 2,  '成功',            '1',  'fx67ll_ai_analysis_status',            '',   '',     'N', '0', 'admin', sysdate(), '', null, '成功');
-insert into sys_dict_data values(76, 3,  '失败',            '2',  'fx67ll_ai_analysis_status',            '',   '',     'N', '0', 'admin', sysdate(), '', null, '失败');
-insert into sys_dict_data values(77, 4,  '待人工导入',      '3',  'fx67ll_ai_analysis_status',            '',   '',     'N', '0', 'admin', sysdate(), '', null, '待人工导入');
+insert into sys_dict_data values(75, 1,  '处理中',          '0',  'fx67ll_ai_analysis_status',            '',   '',     'N', '0', 'admin', sysdate(), '', null, '处理中');
+insert into sys_dict_data values(76, 2,  '成功',            '1',  'fx67ll_ai_analysis_status',            '',   '',     'N', '0', 'admin', sysdate(), '', null, '成功');
+insert into sys_dict_data values(77, 3,  '失败',            '2',  'fx67ll_ai_analysis_status',            '',   '',     'N', '0', 'admin', sysdate(), '', null, '失败');
+insert into sys_dict_data values(78, 4,  '待人工导入',      '3',  'fx67ll_ai_analysis_status',            '',   '',     'N', '0', 'admin', sysdate(), '', null, '待人工导入');
 
 
 -- ----------------------------

@@ -4,6 +4,8 @@ import java.util.List;
 
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundPlan;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundPlanSummary;
+import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundReturnImage;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 方案计划Service接口
@@ -81,4 +83,28 @@ public interface IFx67llDortmundPlanService {
      * @return 方案计划摘要
      */
     public Fx67llDortmundPlanSummary refreshPlanSummary(Long planId);
+
+    /**
+     * 上传方案手动补充组合中指定比赛倍率明细的凭证图片。
+     *
+     * @param planId        方案计划主键
+     * @param combinationId 手动补充回报组合主键
+     * @param itemId        组合明细主键
+     * @param file          上传图片
+     * @return 已绑定图片登记
+     * @throws Exception 文件存储异常
+     */
+    public Fx67llDortmundReturnImage uploadManualItemImage(Long planId, Long combinationId,
+            Long itemId, MultipartFile file) throws Exception;
+
+    /**
+     * 删除方案手动补充组合中指定比赛倍率明细的凭证图片。
+     *
+     * @param planId        方案计划主键
+     * @param combinationId 手动补充回报组合主键
+     * @param itemId        组合明细主键
+     * @param imageId       图片登记主键
+     * @return 结果
+     */
+    public int removeManualItemImage(Long planId, Long combinationId, Long itemId, Long imageId);
 }

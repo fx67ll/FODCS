@@ -31,37 +31,37 @@ public class Fx67llDortmundPlan extends BaseEntity {
     private String planContent;
 
     /**
-     * 方案预计本金（手工修正值；空表示使用关联组合自动汇总的预计本金）
+     * 方案预计本金（前端自动汇总或手工修正后的最终确认值；可空）
      */
     @Excel(name = "方案预计本金")
     private BigDecimal planExpectedPrincipal;
 
     /**
-     * 方案预计倍率（空表示使用自动计算值；有值时必须大于0）
+     * 方案预计倍率（前端自动汇总或手工修正后的最终确认值；可空，有值时必须大于0）
      */
     @Excel(name = "方案预计倍率")
     private BigDecimal planExpectedOdds;
 
     /**
-     * 方案预计回报（空表示使用自动计算值；有值时必须大于等于0）
+     * 方案预计回报（前端自动汇总或手工修正后的最终确认值；可空，有值时必须大于等于0）
      */
     @Excel(name = "方案预计回报")
     private BigDecimal planExpectedReturn;
 
     /**
-     * 方案实际回报（仅由用户手工登记，必填；允许为0）
+     * 方案实际回报（前端自动汇总或手工修正后的最终确认值；必填，允许为0）
      */
     @Excel(name = "方案实际回报")
     private BigDecimal planActualReturn;
 
     /**
-     * 方案实际倍率（仅由用户手工登记，必填；允许为0）
+     * 方案实际倍率（前端自动汇总或手工修正后的最终确认值；必填，允许为0）
      */
     @Excel(name = "方案实际倍率")
     private BigDecimal planActualOdds;
 
     /**
-     * 方案实际本金（仅由用户手工登记，必填；服务端不按关联组合派生）
+     * 方案实际本金（前端自动汇总或手工修正后的最终确认值；必填）
      */
     @Excel(name = "方案实际本金")
     private BigDecimal planActualPrincipal;
@@ -91,17 +91,9 @@ public class Fx67llDortmundPlan extends BaseEntity {
      */
     private Integer combinationUnverifiedCount;
 
-    /**
-     * 按关联组合自动计算的预计本金
-     */
-    @Excel(name = "自动预计本金")
-    private BigDecimal calculatedExpectedPrincipal;
 
-    /**
-     * 按关联组合自动计算的预计回报
-     */
-    @Excel(name = "自动预计回报")
-    private BigDecimal calculatedExpectedReturn;
+    /** 当前方案的手动补充回报组合集合（非表字段，generationMode 固定为 M，resultSource 固定为 L） */
+    private List<Fx67llDortmundReturnCombination> manualCombinations;
 
     /**
      * 最近一次成功保存的方案计划摘要正文
@@ -119,23 +111,6 @@ public class Fx67llDortmundPlan extends BaseEntity {
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private Date summaryUpdateTime;
 
-    /**
-     * 有效预计本金（非表字段，手工预计本金优先）
-     */
-    @Excel(name = "有效预计本金")
-    private BigDecimal effectiveExpectedPrincipal;
-
-    /**
-     * 有效预计倍率（非表字段，手工预计倍率优先）
-     */
-    @Excel(name = "有效预计倍率")
-    private BigDecimal effectiveExpectedOdds;
-
-    /**
-     * 有效预计回报（非表字段，手工预计回报优先）
-     */
-    @Excel(name = "有效预计回报")
-    private BigDecimal effectiveExpectedReturn;
 
     /**
      * 其他说明
@@ -313,28 +288,12 @@ public class Fx67llDortmundPlan extends BaseEntity {
         this.combinationUnverifiedCount = combinationUnverifiedCount;
     }
 
-    public BigDecimal getCalculatedExpectedPrincipal() {
-        return calculatedExpectedPrincipal;
+    public List<Fx67llDortmundReturnCombination> getManualCombinations() {
+        return manualCombinations;
     }
 
-    public void setCalculatedExpectedPrincipal(BigDecimal calculatedExpectedPrincipal) {
-        this.calculatedExpectedPrincipal = calculatedExpectedPrincipal;
-    }
-
-    public BigDecimal getCalculatedExpectedReturn() {
-        return calculatedExpectedReturn;
-    }
-
-    public void setCalculatedExpectedReturn(BigDecimal calculatedExpectedReturn) {
-        this.calculatedExpectedReturn = calculatedExpectedReturn;
-    }
-
-    public BigDecimal getEffectiveExpectedPrincipal() {
-        return effectiveExpectedPrincipal;
-    }
-
-    public void setEffectiveExpectedPrincipal(BigDecimal effectiveExpectedPrincipal) {
-        this.effectiveExpectedPrincipal = effectiveExpectedPrincipal;
+    public void setManualCombinations(List<Fx67llDortmundReturnCombination> manualCombinations) {
+        this.manualCombinations = manualCombinations;
     }
 
     public String getSummaryContent() {
@@ -359,22 +318,6 @@ public class Fx67llDortmundPlan extends BaseEntity {
 
     public void setSummaryUpdateTime(Date summaryUpdateTime) {
         this.summaryUpdateTime = summaryUpdateTime;
-    }
-
-    public BigDecimal getEffectiveExpectedOdds() {
-        return effectiveExpectedOdds;
-    }
-
-    public void setEffectiveExpectedOdds(BigDecimal effectiveExpectedOdds) {
-        this.effectiveExpectedOdds = effectiveExpectedOdds;
-    }
-
-    public BigDecimal getEffectiveExpectedReturn() {
-        return effectiveExpectedReturn;
-    }
-
-    public void setEffectiveExpectedReturn(BigDecimal effectiveExpectedReturn) {
-        this.effectiveExpectedReturn = effectiveExpectedReturn;
     }
 
     public void setPlanRemark(String planRemark) {
@@ -505,14 +448,9 @@ public class Fx67llDortmundPlan extends BaseEntity {
                 .append("combinationSuccessCount", getCombinationSuccessCount())
                 .append("combinationFailedCount", getCombinationFailedCount())
                 .append("combinationUnverifiedCount", getCombinationUnverifiedCount())
-                .append("calculatedExpectedPrincipal", getCalculatedExpectedPrincipal())
-                .append("calculatedExpectedReturn", getCalculatedExpectedReturn())
                 .append("summaryContent", getSummaryContent())
                 .append("summaryUpdateFlag", getSummaryUpdateFlag())
                 .append("summaryUpdateTime", getSummaryUpdateTime())
-                .append("effectiveExpectedPrincipal", getEffectiveExpectedPrincipal())
-                .append("effectiveExpectedOdds", getEffectiveExpectedOdds())
-                .append("effectiveExpectedReturn", getEffectiveExpectedReturn())
                 .append("planRemark", getPlanRemark())
                 .append("matchIds", getMatchIds())
                 .append("newMatches", getNewMatches())

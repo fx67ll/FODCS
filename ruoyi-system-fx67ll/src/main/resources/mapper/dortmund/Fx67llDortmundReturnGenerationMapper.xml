@@ -122,6 +122,7 @@
                update_time
         from fx67ll_dortmund_return_generation
         <where>
+            and generation_mode &lt;&gt; 'M'
             <if test="generationId != null">and generation_id = #{generationId}</if>
             <if test="generationStatus != null and generationStatus != ''">
                 and generation_status = #{generationStatus}
@@ -209,6 +210,7 @@
         select generation_id
         from fx67ll_dortmund_return_generation
         where generation_status = '0'
+          and generation_mode &lt;&gt; 'M'
           and (lease_expire_time is null or lease_expire_time &lt; now())
           and (next_retry_time is null or next_retry_time &lt;= now())
         order by coalesce(next_retry_time, create_time), generation_id
@@ -223,6 +225,7 @@
             update_time = now()
         where generation_id = #{generationId}
           and generation_status = '0'
+          and generation_mode &lt;&gt; 'M'
           and attempt_count &lt; #{maxAttempts}
           and (lease_expire_time is null or lease_expire_time &lt; now())
           and (next_retry_time is null or next_retry_time &lt;= now())
@@ -441,6 +444,7 @@
                         then timestampdiff(second, started_time, finished_time) end)
                    as maxDurationSeconds
         from fx67ll_dortmund_return_generation
+        where generation_mode &lt;&gt; 'M'
     </select>
 
     <sql id="asyncMonitorGenerationColumns">
@@ -476,6 +480,7 @@
         select <include refid="asyncMonitorGenerationColumns"/>
         from fx67ll_dortmund_return_generation
         where generation_status = '0'
+          and generation_mode &lt;&gt; 'M'
         order by lease_expire_time is null, lease_expire_time, create_time
         limit #{limit}
     </select>
@@ -483,10 +488,11 @@
     <select id="selectAbnormalAsyncTasks" resultMap="Fx67llDortmundReturnGenerationResult">
         select <include refid="asyncMonitorGenerationColumns"/>
         from fx67ll_dortmund_return_generation
-        where generation_status = '2'
-           or (generation_status = '0'
-               and lease_expire_time is not null
-               and lease_expire_time &lt; now())
+        where generation_mode &lt;&gt; 'M'
+          and (generation_status = '2'
+               or (generation_status = '0'
+                   and lease_expire_time is not null
+                   and lease_expire_time &lt; now()))
         order by case when generation_status = '0' then 0 else 1 end,
                  coalesce(finished_time, lease_expire_time, update_time, create_time) desc
         limit #{limit}
@@ -498,6 +504,7 @@
         where generation_id = #{generationId}
           and worker_id = #{workerId}
           and generation_status = '0'
+          and generation_mode &lt;&gt; 'M'
     </select>
 
     <update id="adminStopGeneration">
@@ -513,6 +520,7 @@
             update_time = now()
         where generation_id = #{generationId}
           and generation_status = '0'
+          and generation_mode &lt;&gt; 'M'
     </update>
 
     <update id="markExhaustedAsyncTasksFailed">
@@ -526,6 +534,7 @@
             ai_evidence_status = case when generation_mode = 'A' then 'F' else ai_evidence_status end,
             update_time = now()
         where generation_status = '0'
+          and generation_mode &lt;&gt; 'M'
           and lease_expire_time is not null
           and lease_expire_time &lt; now()
           and attempt_count &gt;= max_attempts
@@ -535,6 +544,7 @@
         select count(1)
         from fx67ll_dortmund_return_generation
         where generation_status = '2'
+          and generation_mode &lt;&gt; 'M'
           and coalesce(finished_time, update_time, create_time) &lt; #{before}
     </select>
 
@@ -542,6 +552,7 @@
         select count(1)
         from fx67ll_dortmund_return_generation g
         where g.generation_status = '2'
+          and g.generation_mode &lt;&gt; 'M'
           and coalesce(g.finished_time, g.update_time, g.create_time) &lt; #{before}
           and not exists (select 1 from fx67ll_dortmund_return_combination c
                           where c.generation_id = g.generation_id)
@@ -553,6 +564,7 @@
         select g.generation_id
         from fx67ll_dortmund_return_generation g
         where g.generation_status = '2'
+          and g.generation_mode &lt;&gt; 'M'
           and coalesce(g.finished_time, g.update_time, g.create_time) &lt; #{before}
           and not exists (select 1 from fx67ll_dortmund_return_combination c
                           where c.generation_id = g.generation_id)
@@ -566,10 +578,28 @@
         delete from fx67ll_dortmund_return_generation
         where generation_id = #{generationId}
           and generation_status = '2'
+          and generation_mode &lt;&gt; 'M'
           and coalesce(finished_time, update_time, create_time) &lt; #{before}
           and not exists (select 1 from fx67ll_dortmund_return_combination c
                           where c.generation_id = #{generationId})
           and not exists (select 1 from fx67ll_dortmund_return_evidence e
                           where e.generation_id = #{generationId})
     </delete>
+    <delete id="deleteManualGenerationById">
+        delete from fx67ll_dortmund_return_generation
+        where generation_id = #{generationId}
+          and generation_mode = 'M'
+    </delete>
+
+    <update id="updateManualGenerationFinancials">
+        update fx67ll_dortmund_return_generation
+        set input_amount = #{inputAmount},
+            target_amount = #{targetAmount},
+            request_snapshot = #{requestSnapshot},
+            data_as_of = #{dataAsOf},
+            update_by = #{updateBy},
+            update_time = now()
+        where generation_id = #{generationId}
+          and generation_mode = 'M'
+    </update>
 </mapper>

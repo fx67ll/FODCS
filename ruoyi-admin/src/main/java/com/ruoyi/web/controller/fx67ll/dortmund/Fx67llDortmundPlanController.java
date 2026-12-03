@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.annotation.RepeatSubmit;
 import com.ruoyi.common.core.controller.BaseController;
@@ -38,8 +39,8 @@ public class Fx67llDortmundPlanController extends BaseController {
     /** 方案计划导出字段白名单，保留预计/实际与摘要字段。 */
     private static final String[] EXPORT_COLUMNS = {
             "planId", "planContent", "planExpectedPrincipal", "planExpectedOdds", "planExpectedReturn",
-            "planActualPrincipal", "planActualReturn", "planActualOdds", "calculatedExpectedPrincipal",
-            "calculatedExpectedReturn", "summaryContent", "summaryUpdateFlag", "summaryUpdateTime",
+            "planActualPrincipal", "planActualReturn", "planActualOdds", "summaryContent",
+            "summaryUpdateFlag", "summaryUpdateTime",
             "planRemark", "userId", "createBy", "createTime", "updateBy", "updateTime", "delFlag"
     };
 
@@ -146,6 +147,30 @@ public class Fx67llDortmundPlanController extends BaseController {
     @PutMapping
     public AjaxResult edit(@RequestBody Fx67llDortmundPlan fx67llDortmundPlan) {
         return toAjax(fx67llDortmundPlanService.updateFx67llDortmundPlan(fx67llDortmundPlan));
+    }
+
+    /**
+     * 上传方案内手动补充组合明细的凭证图片
+     */
+    @PreAuthorize("@ss.hasPermi('dortmund:plan:edit')")
+    @Log(title = "手动补充回报组合图片", businessType = BusinessType.INSERT)
+    @PostMapping("/{planId:\\d+}/manual-combination/{combinationId:\\d+}/item/{itemId:\\d+}/image")
+    public AjaxResult uploadManualItemImage(@PathVariable("planId") Long planId,
+            @PathVariable("combinationId") Long combinationId, @PathVariable("itemId") Long itemId,
+            @RequestParam("file") MultipartFile file) throws Exception {
+        return success(fx67llDortmundPlanService.uploadManualItemImage(planId, combinationId, itemId, file));
+    }
+
+    /**
+     * 删除方案内手动补充组合明细的凭证图片
+     */
+    @PreAuthorize("@ss.hasPermi('dortmund:plan:edit')")
+    @Log(title = "手动补充回报组合图片", businessType = BusinessType.DELETE)
+    @DeleteMapping("/{planId:\\d+}/manual-combination/{combinationId:\\d+}/item/{itemId:\\d+}/image/{imageId:\\d+}")
+    public AjaxResult removeManualItemImage(@PathVariable("planId") Long planId,
+            @PathVariable("combinationId") Long combinationId, @PathVariable("itemId") Long itemId,
+            @PathVariable("imageId") Long imageId) {
+        return toAjax(fx67llDortmundPlanService.removeManualItemImage(planId, combinationId, itemId, imageId));
     }
 
     /**

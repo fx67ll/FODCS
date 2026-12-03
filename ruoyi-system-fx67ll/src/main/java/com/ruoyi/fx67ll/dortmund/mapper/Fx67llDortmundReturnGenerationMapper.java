@@ -24,6 +24,17 @@ public interface Fx67llDortmundReturnGenerationMapper {
     public int updateFx67llDortmundReturnGeneration(
             Fx67llDortmundReturnGeneration fx67llDortmundReturnGeneration);
 
+    /** 删除方案手动补充组合的隐藏 M 批次，仅允许在组合及明细全部清理后调用。 */
+    public int deleteManualGenerationById(Long generationId);
+
+    /** 更新手动补充组合隐藏批次的本金、目标金额与请求快照。 */
+    public int updateManualGenerationFinancials(@Param("generationId") Long generationId,
+            @Param("inputAmount") java.math.BigDecimal inputAmount,
+            @Param("targetAmount") java.math.BigDecimal targetAmount,
+            @Param("requestSnapshot") String requestSnapshot,
+            @Param("dataAsOf") java.util.Date dataAsOf,
+            @Param("updateBy") String updateBy);
+
     /**
      * 按用户与客户端请求号查询已有批次，用于异步提交幂等。
      */

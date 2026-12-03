@@ -87,4 +87,62 @@
                  join fx67ll_dortmund_return_combination c on c.combination_id = i.combination_id
         where c.generation_id = #{generationId}
     </delete>
+    <select id="selectItemByIdForUpdate" resultMap="Fx67llDortmundReturnCombinationItemResult">
+        select i.item_id,
+               i.combination_id,
+               i.match_id,
+               i.odds_id,
+               m.match_code,
+               i.selection_type,
+               i.odds_value_snapshot,
+               round(i.manual_weight_snapshot / 10000, 4) as manual_weight_snapshot,
+               round(i.applied_weight / 10000, 4) as applied_weight,
+               i.selection_reason,
+               i.weight_rationale,
+               i.evidence_refs,
+               i.counter_evidence_refs,
+               i.item_sort,
+               ht.team_name as home_team_name,
+               at.team_name as away_team_name,
+               m.match_time,
+               m.match_result,
+               m.odds_result,
+               m.match_venue,
+               concat(coalesce(ht.team_name, ''), ' vs ', coalesce(at.team_name, ''), ' ',
+                      date_format(m.match_time, '%Y-%m-%d %H:%i:%s')) as match_summary,
+               i.create_by,
+               i.create_time
+        from fx67ll_dortmund_return_combination_item i
+                 left join fx67ll_dortmund_match m on m.match_id = i.match_id
+                 left join fx67ll_dortmund_team ht on ht.team_id = m.home_team_id
+                 left join fx67ll_dortmund_team at on at.team_id = m.away_team_id
+        where i.item_id = #{itemId}
+        for update
+    </select>
+
+    <update id="updateManualCombinationItem" parameterType="Fx67llDortmundReturnCombinationItem">
+        update fx67ll_dortmund_return_combination_item
+        set odds_id = #{oddsId},
+            selection_type = #{selectionType},
+            odds_value_snapshot = #{oddsValueSnapshot},
+            manual_weight_snapshot = null,
+            applied_weight = 10000,
+            selection_reason = '手动补充模式选择',
+            weight_rationale = null,
+            evidence_refs = null,
+            counter_evidence_refs = null,
+            item_sort = #{itemSort}
+        where item_id = #{itemId}
+          and combination_id = #{combinationId}
+    </update>
+
+    <delete id="deleteItemById">
+        delete from fx67ll_dortmund_return_combination_item
+        where item_id = #{itemId}
+    </delete>
+
+    <delete id="deleteItemsByCombinationId">
+        delete from fx67ll_dortmund_return_combination_item
+        where combination_id = #{combinationId}
+    </delete>
 </mapper>

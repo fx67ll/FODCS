@@ -7,6 +7,7 @@
     <resultMap type="Fx67llDortmundReturnImage" id="Fx67llDortmundReturnImageResult">
         <result property="imageId" column="image_id"/>
         <result property="combinationId" column="combination_id"/>
+        <result property="itemId" column="item_id"/>
         <result property="objectKey" column="object_key"/>
         <result property="originalName" column="original_name"/>
         <result property="contentType" column="content_type"/>
@@ -24,7 +25,7 @@
     </resultMap>
 
     <sql id="selectImageVo">
-        select i.image_id, i.combination_id, i.object_key, i.original_name, i.content_type, i.file_size,
+        select i.image_id, i.combination_id, i.item_id, i.object_key, i.original_name, i.content_type, i.file_size,
                i.user_id, i.image_state, i.expire_time, i.delete_attempts, i.next_retry_time, i.last_error,
                i.create_by, i.create_time, i.update_by, i.update_time
         from fx67ll_dortmund_return_image i
@@ -33,10 +34,10 @@
     <insert id="insertImage" parameterType="Fx67llDortmundReturnImage" useGeneratedKeys="true"
             keyProperty="imageId">
         insert into fx67ll_dortmund_return_image
-        (combination_id, object_key, original_name, content_type, file_size, user_id, image_state, expire_time,
+        (combination_id, item_id, object_key, original_name, content_type, file_size, user_id, image_state, expire_time,
          delete_attempts, next_retry_time, last_error, create_by, create_time, update_by, update_time)
         values
-        (#{combinationId}, #{objectKey}, #{originalName}, #{contentType}, #{fileSize}, #{userId}, #{imageState},
+        (#{combinationId}, #{itemId}, #{objectKey}, #{originalName}, #{contentType}, #{fileSize}, #{userId}, #{imageState},
          #{expireTime}, #{deleteAttempts}, #{nextRetryTime}, #{lastError}, #{createBy}, #{createTime},
          #{updateBy}, #{updateTime})
     </insert>
@@ -139,4 +140,60 @@
           and image_state = 'D'
     </delete>
 
+    <select id="selectActiveImagesByItemId" resultMap="Fx67llDortmundReturnImageResult">
+        <include refid="selectImageVo"/>
+        where i.item_id = #{itemId}
+          and i.image_state = 'B'
+        order by i.image_id
+    </select>
+
+    <select id="countActiveImagesByItemId" resultType="int">
+        select count(1)
+        from fx67ll_dortmund_return_image
+        where item_id = #{itemId}
+          and image_state = 'B'
+    </select>
+
+    <update id="bindToItem">
+        update fx67ll_dortmund_return_image
+        set combination_id = #{combinationId},
+            item_id = #{itemId},
+            image_state = 'B',
+            expire_time = null,
+            next_retry_time = null,
+            last_error = null,
+            update_time = now()
+        where image_id = #{imageId}
+          and user_id = #{userId}
+          and image_state = 'T'
+          and combination_id is null
+          and item_id is null
+    </update>
+
+    <update id="detachAndMarkDeleteByItemIds">
+        update fx67ll_dortmund_return_image
+        set combination_id = null,
+            item_id = null,
+            image_state = 'D',
+            expire_time = null,
+            next_retry_time = now(),
+            last_error = #{reason},
+            update_time = now()
+        where item_id in
+        <foreach collection="itemIds" item="itemId" open="(" separator="," close=")">
+            #{itemId}
+        </foreach>
+    </update>
+
+    <update id="detachAndMarkDeleteByCombinationId">
+        update fx67ll_dortmund_return_image
+        set combination_id = null,
+            item_id = null,
+            image_state = 'D',
+            expire_time = null,
+            next_retry_time = now(),
+            last_error = #{reason},
+            update_time = now()
+        where combination_id = #{combinationId}
+    </update>
 </mapper>

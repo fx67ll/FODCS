@@ -16,6 +16,18 @@ public interface Fx67llDortmundReturnCombinationItemMapper {
     public int insertFx67llDortmundReturnCombinationItem(
             Fx67llDortmundReturnCombinationItem fx67llDortmundReturnCombinationItem);
 
+    /** 查询单条组合明细并加行锁，供方案手动补充保存复用或删除。 */
+    public Fx67llDortmundReturnCombinationItem selectItemByIdForUpdate(Long itemId);
+
+    /** 更新手动补充组合明细的倍率快照、选择类型和排序。 */
+    public int updateManualCombinationItem(Fx67llDortmundReturnCombinationItem item);
+
+    /** 删除单条手动补充组合明细，调用方必须先处理其图片引用。 */
+    public int deleteItemById(Long itemId);
+
+    /** 删除组合下全部明细，调用方必须先处理图片引用。 */
+    public int deleteItemsByCombinationId(Long combinationId);
+
     /** 覆盖导入时按批次删除组合明细，必须先于组合主表删除。 */
     public int deleteByGenerationId(Long generationId);
 }

@@ -18,7 +18,7 @@ public class Fx67llDortmundReturnGenerationExportResponse {
     @Excel(name = "状态", readConverterExp = "0=处理中,1=成功,2=失败,3=待人工导入")
     private String generationStatus;
 
-    @Excel(name = "结果来源", readConverterExp = "A=自动AI,M=人工AI")
+    @Excel(name = "结果来源", readConverterExp = "A=自动AI,M=人工AI,L=方案手动补充")
     private String resultSource;
 
     @Excel(name = "基础金额")

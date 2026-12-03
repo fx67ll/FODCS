@@ -15,6 +15,18 @@ import org.apache.ibatis.annotations.Param;
 public interface Fx67llDortmundReturnCombinationMapper {
     public Fx67llDortmundReturnCombination selectFx67llDortmundReturnCombinationByCombinationId(Long combinationId);
 
+    /** 查询方案手动补充组合，包含隐藏 M 批次与 L 结果来源；仅允许方案服务使用。 */
+    public Fx67llDortmundReturnCombination selectManualCombinationByCombinationId(Long combinationId);
+
+    /** 查询方案下全部手动补充组合，不含明细和图片。 */
+    public List<Fx67llDortmundReturnCombination> selectManualCombinationsByPlanId(Long planId);
+
+    /** 查询方案下全部手动补充组合主键；方案详情据此从通用核验统计中排除 M。 */
+    public List<Long> selectManualCombinationIdsByPlanId(Long planId);
+
+    /** 批量查询多个方案下的手动补充组合主键；方案列表据此一次排除 M，避免逐计划查询。 */
+    public List<Long> selectManualCombinationIdsByPlanIds(@Param("planIds") List<Long> planIds);
+
     public Fx67llDortmundReturnCombination selectFx67llDortmundReturnCombinationByCombinationIdForUpdate(
             Long combinationId);
 
@@ -23,6 +35,15 @@ public interface Fx67llDortmundReturnCombinationMapper {
 
     public int insertFx67llDortmundReturnCombination(
             Fx67llDortmundReturnCombination fx67llDortmundReturnCombination);
+
+    /** 新建方案手动补充组合，写入实际口径与审核字段。 */
+    public int insertManualCombination(Fx67llDortmundReturnCombination fx67llDortmundReturnCombination);
+
+    /** 更新方案手动补充组合的可编辑字段。 */
+    public int updateManualCombination(Fx67llDortmundReturnCombination fx67llDortmundReturnCombination);
+
+    /** 物理删除方案手动补充组合，调用方必须先清理图片和明细。 */
+    public int deleteManualCombination(Long combinationId);
 
     public int updateAdoptedFlag(Fx67llDortmundReturnCombination fx67llDortmundReturnCombination);
 

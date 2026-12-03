@@ -71,7 +71,7 @@ public class Fx67llDortmundReturnGeneration extends BaseEntity {
     /** 下次可重试时间 */
     private Date nextRetryTime;
 
-    /** 结果来源（A-自动AI，M-人工AI处理） */
+    /** 结果来源（A-自动AI，M-人工AI处理，L-手动补充模式） */
     private String resultSource;
 
     /** 人工导入操作人 */

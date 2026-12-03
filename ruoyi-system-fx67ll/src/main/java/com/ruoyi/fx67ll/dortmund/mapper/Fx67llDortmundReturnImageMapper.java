@@ -14,6 +14,19 @@ import org.apache.ibatis.annotations.Param;
 public interface Fx67llDortmundReturnImageMapper {
     int insertImage(Fx67llDortmundReturnImage image);
 
+    List<Fx67llDortmundReturnImage> selectActiveImagesByItemId(@Param("itemId") Long itemId);
+
+    int countActiveImagesByItemId(@Param("itemId") Long itemId);
+
+    int bindToItem(@Param("imageId") Long imageId, @Param("combinationId") Long combinationId,
+            @Param("itemId") Long itemId, @Param("userId") Long userId);
+
+    int detachAndMarkDeleteByItemIds(@Param("itemIds") List<Long> itemIds,
+            @Param("reason") String reason);
+
+    int detachAndMarkDeleteByCombinationId(@Param("combinationId") Long combinationId,
+            @Param("reason") String reason);
+
     Fx67llDortmundReturnImage selectByImageIdForUpdate(@Param("imageId") Long imageId);
 
     List<Fx67llDortmundReturnImage> selectActiveImagesByCombinationId(@Param("combinationId") Long combinationId);

@@ -32,7 +32,7 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
     /** 生成批次状态 */
     private String generationStatus;
 
-    /** 生成批次结果来源（A 自动AI，M 人工AI），用于详情页选择对应展示模板 */
+    /** 生成批次结果来源（A 自动AI，M 人工AI，L 手动补充模式），用于详情页选择对应展示模板 */
     private String resultSource;
 
     /** 查询关键字：组合编码或标题（非表列） */

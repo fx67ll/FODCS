@@ -115,6 +115,7 @@ import static com.ruoyi.fx67ll.dortmund.config.DortmundModuleConfig.Contract.IMA
 import static com.ruoyi.fx67ll.dortmund.config.DortmundModuleConfig.Contract.IMAGE_TEMP;
 import static com.ruoyi.fx67ll.dortmund.config.DortmundModuleConfig.Contract.NO;
 import static com.ruoyi.fx67ll.dortmund.config.DortmundModuleConfig.Contract.RESULT_SOURCE_AUTO;
+import static com.ruoyi.fx67ll.dortmund.config.DortmundModuleConfig.Contract.RESULT_SOURCE_LIGHT;
 import static com.ruoyi.fx67ll.dortmund.config.DortmundModuleConfig.Contract.RESULT_SOURCE_MANUAL;
 import static com.ruoyi.fx67ll.dortmund.config.DortmundModuleConfig.Contract.STATUS_FAILED;
 import static com.ruoyi.fx67ll.dortmund.config.DortmundModuleConfig.Contract.STATUS_MANUAL_PENDING;
@@ -207,6 +208,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
     private static final String EVIDENCE_SOURCE_MANUAL_WEIGHT = "MANUAL_WEIGHT";
     private static final String MANUAL_IMPORT_MODE_REPLACE = "REPLACE";
     private static final String MANUAL_IMPORT_MODE_APPEND = "APPEND";
+    private static final String GENERATION_MODE_MANUAL = "M";
     /** 监控面板单类任务最多返回条数，避免一次刷新读取过多任务行。 */
     private static final int ASYNC_MONITOR_TASK_LIMIT = 50;
     /** 失败任务保留期；保留窗口内仍允许人工导出和回填。 */
@@ -1185,9 +1187,14 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
 
     private void requireResultSource(Fx67llDortmundReturnGeneration generation, String expectedSource) {
         if (!expectedSource.equals(generation.getResultSource())) {
-            throw new ServiceException(RESULT_SOURCE_MANUAL.equals(expectedSource)
-                    ? "该客户端请求号已用于自动AI批次，请调整条件后重试！"
-                    : "该客户端请求号已用于人工AI批次，请调整条件后重试！");
+            String actualSource = generation.getResultSource();
+            if (RESULT_SOURCE_LIGHT.equals(actualSource)) {
+                throw new ServiceException("该客户端请求号已用于方案手动补充批次，请调整条件后重试！");
+            }
+            if (RESULT_SOURCE_AUTO.equals(actualSource)) {
+                throw new ServiceException("该客户端请求号已用于自动AI批次，请调整条件后重试！");
+            }
+            throw new ServiceException("该客户端请求号已用于人工AI批次，请调整条件后重试！");
         }
     }
 
@@ -1195,6 +1202,9 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         if (generation == null || (!hasAllDataScope()
                 && !SecurityUtils.getUserId().equals(generation.getUserId()))) {
             throw new ServiceException("生成批次不存在或没有访问权限！");
+        }
+        if (GENERATION_MODE_MANUAL.equals(generation.getGenerationMode())) {
+            throw new ServiceException("方案手动补充批次不在通用回报组合模块中展示或维护！");
         }
     }
 
@@ -1711,6 +1721,9 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         if (value == null || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(value.getUserId()))) {
             throw new ServiceException("回报组合批次不存在或没有访问权限！");
         }
+        if (GENERATION_MODE_MANUAL.equals(value.getGenerationMode())) {
+            throw new ServiceException("方案手动补充批次不在通用回报组合模块中展示或维护！");
+        }
         value.setCombinations(selectCombinationListByGeneration(generationId, sortField, sortOrder));
         return value;
     }
@@ -1865,6 +1878,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         if (value == null || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(value.getUserId()))) {
             throw new ServiceException("回报组合不存在或没有访问权限！");
         }
+        assertNotManualCombination(value);
         value.setPlanLinked(
                 fx67llDortmundReturnCombinationMapper.countPlanRelationsByCombinationId(combinationId) > 0);
         value.setOddsStatistics(fx67llDortmundReturnCombinationMapper
@@ -1910,6 +1924,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         if (locked == null || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(locked.getUserId()))) {
             throw new ServiceException("回报组合不存在或没有访问权限！");
         }
+        assertNotManualCombination(locked);
         if (fx67llDortmundReturnCombinationMapper.countPlanRelationsByCombinationId(combinationId) > 0) {
             throw new ServiceException("回报组合已被方案计划引用，实际执行数据不可修改！");
         }
@@ -1961,6 +1976,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         if (value == null || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(value.getUserId()))) {
             throw new ServiceException("回报组合不存在或没有访问权限！");
         }
+        assertNotManualCombination(value);
         return fx67llDortmundReturnCombinationMapper.selectOddsStatisticsByCombinationId(combinationId);
     }
 
@@ -2071,6 +2087,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
             if (value == null || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(value.getUserId()))) {
                 throw new ServiceException("回报组合不存在或没有访问权限！");
             }
+            assertNotManualCombination(value);
             if (YES.equals(value.getAdoptedFlag())) {
                 continue;
             }
@@ -2105,6 +2122,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
                 || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(combination.getUserId()))) {
             throw new ServiceException("回报组合不存在或没有访问权限！");
         }
+        assertNotManualCombination(combination);
         if (!YES.equals(combination.getAdoptedFlag())) {
             throw new ServiceException("仅已采用的回报组合可以执行赛果核验！");
         }
@@ -2149,6 +2167,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
                     || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(combination.getUserId()))) {
                 throw new ServiceException("回报组合不存在或没有访问权限！");
             }
+            assertNotManualCombination(combination);
             if (!YES.equals(combination.getAdoptedFlag())) {
                 summary.setSkippedCount(summary.getSkippedCount() + 1);
                 continue;
@@ -2398,6 +2417,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
                 || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(combination.getUserId()))) {
             throw new ServiceException("回报组合不存在或没有访问权限！");
         }
+        assertNotManualCombination(combination);
         return fx67llDortmundReturnImageMapper.selectActiveImagesByCombinationId(combinationId);
     }
 
@@ -2540,8 +2560,16 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
                 || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(combination.getUserId()))) {
             throw new ServiceException("回报组合不存在或没有访问权限！");
         }
+        assertNotManualCombination(combination);
         if (!YES.equals(combination.getAdoptedFlag())) {
             throw new ServiceException("仅已采用回报组合可以维护图片！");
+        }
+    }
+
+    /** 通用组合接口统一拒绝手动补充模式，避免从非方案入口读取或改写 M 记录。 */
+    private void assertNotManualCombination(Fx67llDortmundReturnCombination combination) {
+        if (combination != null && GENERATION_MODE_MANUAL.equals(combination.getGenerationMode())) {
+            throw new ServiceException("方案手动补充回报组合只能在方案计划中查看和维护！");
         }
     }
 

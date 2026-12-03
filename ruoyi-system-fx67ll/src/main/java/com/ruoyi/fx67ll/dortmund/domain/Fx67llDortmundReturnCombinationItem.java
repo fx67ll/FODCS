@@ -2,6 +2,7 @@ package com.ruoyi.fx67ll.dortmund.domain;
 
 import java.math.BigDecimal;
 import java.util.Date;
+import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.ruoyi.common.core.domain.BaseEntity;
@@ -85,6 +86,9 @@ public class Fx67llDortmundReturnCombinationItem extends BaseEntity {
 
     /** 球队主场（非表字段，由组合明细联表补齐） */
     private String matchVenue;
+
+    /** 当前明细的有效凭证图片（非表字段；仅手动补充模式按明细返回） */
+    private List<Fx67llDortmundReturnImage> images;
 
     public Long getItemId() {
         return itemId;
@@ -258,6 +262,14 @@ public class Fx67llDortmundReturnCombinationItem extends BaseEntity {
 
     public void setMatchVenue(String matchVenue) {
         this.matchVenue = matchVenue;
+    }
+
+    public List<Fx67llDortmundReturnImage> getImages() {
+        return images;
+    }
+
+    public void setImages(List<Fx67llDortmundReturnImage> images) {
+        this.images = images;
     }
 
     @Override
