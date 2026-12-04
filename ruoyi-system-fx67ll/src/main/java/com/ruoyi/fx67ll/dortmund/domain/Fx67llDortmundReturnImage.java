@@ -36,9 +36,6 @@ public class Fx67llDortmundReturnImage extends BaseEntity {
     /** 关联的回报组合；T状态未绑定时为空，B状态必须指向已采用组合 */
     private Long combinationId;
 
-    /** 关联的组合明细；手动补充模式图片必须指向具体比赛倍率明细，其它模式为空 */
-    private Long itemId;
-
     /** 图片状态：T-已存储未绑定，B-已绑定已采用组合，D-待删除，Q-隔离 */
     private String imageState;
 
@@ -114,14 +111,6 @@ public class Fx67llDortmundReturnImage extends BaseEntity {
 
     public void setCombinationId(Long combinationId) {
         this.combinationId = combinationId;
-    }
-
-    public Long getItemId() {
-        return itemId;
-    }
-
-    public void setItemId(Long itemId) {
-        this.itemId = itemId;
     }
 
     public String getImageState() {

@@ -128,6 +128,14 @@
         for update
     </select>
 
+    <select id="selectOddsIdsByMatchIdForUpdate" parameterType="Long" resultType="long">
+        select odds_id
+        from fx67ll_dortmund_odds
+        where match_id = #{matchId}
+        order by odds_id
+        for update
+    </select>
+
     <insert id="insertFx67llDortmundOdds" parameterType="Fx67llDortmundOdds"
             useGeneratedKeys="true" keyProperty="oddsId">
         insert into fx67ll_dortmund_odds
@@ -199,6 +207,10 @@
         <foreach collection="array" item="oddsId" open="(" separator="," close=")">
             #{oddsId}
         </foreach>
+    </delete>
+
+    <delete id="deleteFx67llDortmundOddsByMatchId" parameterType="Long">
+        delete from fx67ll_dortmund_odds where match_id = #{matchId}
     </delete>
 
     <select id="countCombinationItemsByOddsId" resultType="int">

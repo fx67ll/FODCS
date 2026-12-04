@@ -201,4 +201,10 @@
         delete from fx67ll_dortmund_info_point where info_point_id in
         <foreach collection="array" item="infoPointId" open="(" separator="," close=")">#{infoPointId}</foreach>
     </delete>
+
+    <select id="countByMatchId" parameterType="Long" resultType="int">
+        select count(1)
+        from fx67ll_dortmund_info_point
+        where match_id = #{matchId}
+    </select>
 </mapper>

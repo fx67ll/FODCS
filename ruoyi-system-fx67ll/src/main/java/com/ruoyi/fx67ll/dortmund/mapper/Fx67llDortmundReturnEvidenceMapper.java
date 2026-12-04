@@ -21,4 +21,7 @@ public interface Fx67llDortmundReturnEvidenceMapper {
      * 按批次查询冻结证据，供审计与后续通用AI模块复用。
      */
     List<Fx67llDortmundReturnEvidence> selectByGenerationId(Long generationId);
+
+    /** 统计引用指定比赛的证据行数，用于删除前依赖校验。 */
+    int countByMatchId(@Param("matchId") Long matchId);
 }

@@ -85,26 +85,43 @@ public interface IFx67llDortmundPlanService {
     public Fx67llDortmundPlanSummary refreshPlanSummary(Long planId);
 
     /**
-     * 上传方案手动补充组合中指定比赛倍率明细的凭证图片。
+     * 上传方案手动补充组合的凭证图片。
+     * <p>图片归属整条轻量组合，不按比赛倍率明细拆分。</p>
      *
      * @param planId        方案计划主键
      * @param combinationId 手动补充回报组合主键
-     * @param itemId        组合明细主键
      * @param file          上传图片
      * @return 已绑定图片登记
      * @throws Exception 文件存储异常
      */
-    public Fx67llDortmundReturnImage uploadManualItemImage(Long planId, Long combinationId,
-            Long itemId, MultipartFile file) throws Exception;
+    public Fx67llDortmundReturnImage uploadManualCombinationImage(Long planId, Long combinationId,
+            MultipartFile file) throws Exception;
 
     /**
-     * 删除方案手动补充组合中指定比赛倍率明细的凭证图片。
+     * 上传方案手动补充组合的临时凭证图片。
+     * <p>图片先以 T 状态登记，不绑定方案或明细；保存方案时再统一绑定到当前轻量组合。</p>
+     *
+     * @param file 上传图片
+     * @return 已登记的临时图片
+     * @throws Exception 文件存储异常
+     */
+    public Fx67llDortmundReturnImage uploadManualCombinationTempImage(MultipartFile file) throws Exception;
+
+    /**
+     * 删除当前用户尚未绑定的方案手动补充组合临时图片。
+     *
+     * @param imageId 图片登记主键
+     * @return 结果
+     */
+    public int removeManualCombinationTempImage(Long imageId);
+
+    /**
+     * 删除方案手动补充组合的凭证图片。
      *
      * @param planId        方案计划主键
      * @param combinationId 手动补充回报组合主键
-     * @param itemId        组合明细主键
      * @param imageId       图片登记主键
      * @return 结果
      */
-    public int removeManualItemImage(Long planId, Long combinationId, Long itemId, Long imageId);
+    public int removeManualCombinationImage(Long planId, Long combinationId, Long imageId);
 }

@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 import com.ruoyi.common.exception.ServiceException;
@@ -35,6 +36,8 @@ import com.ruoyi.fx67ll.dortmund.mapper.Fx67llDortmundOddsMapper;
 import com.ruoyi.fx67ll.dortmund.mapper.Fx67llDortmundPlanMapper;
 import com.ruoyi.fx67ll.dortmund.mapper.Fx67llDortmundPlanMatchRelMapper;
 import com.ruoyi.fx67ll.dortmund.mapper.Fx67llDortmundReturnCombinationMapper;
+import com.ruoyi.fx67ll.dortmund.mapper.Fx67llDortmundReturnCombinationItemMapper;
+import com.ruoyi.fx67ll.dortmund.mapper.Fx67llDortmundReturnEvidenceMapper;
 import com.ruoyi.fx67ll.dortmund.service.IFx67llDortmundBasicMatchService;
 import com.ruoyi.fx67ll.dortmund.service.IFx67llDortmundBasicSeasonService;
 import com.ruoyi.fx67ll.dortmund.service.IFx67llDortmundBasicTeamService;
@@ -122,6 +125,12 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
 
     @Autowired
     private Fx67llDortmundReturnCombinationMapper fx67llDortmundReturnCombinationMapper;
+
+    @Autowired
+    private Fx67llDortmundReturnCombinationItemMapper fx67llDortmundReturnCombinationItemMapper;
+
+    @Autowired
+    private Fx67llDortmundReturnEvidenceMapper fx67llDortmundReturnEvidenceMapper;
 
     /** 倍率记录通过现有服务完成字段校验、当前版本切换和审计字段填充。 */
     @Autowired
@@ -341,36 +350,61 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
 
     /**
      * 批量删除比赛记录
+     * <p>
+     * 删除前按主键升序锁定整批比赛及其全部倍率，并在同一事务内完成依赖预检：只要任一比赛被回报组合、
+     * 回报证据、信息点或方案计划引用，整批拒绝删除并返回按类型拆分的数量。无业务硬引用时，允许
+     * 连同当前有效倍率一起原子清理后删除比赛，解决“有效倍率不能删、比赛又因倍率不能删”的闭环。
+     * </p>
      *
      * @param matchIds 需要删除的比赛记录主键
      * @return 结果
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int deleteFx67llDortmundBasicMatchByMatchIds(Long[] matchIds) {
-        if (matchIds == null || matchIds.length == 0) {
+        List<Long> orderedMatchIds = normalizeMatchIdsForDelete(matchIds);
+        if (orderedMatchIds.isEmpty()) {
             return 0;
         }
-        // 先校验整批归属，再检查引用，确保任一无权记录都不会触发部分删除。
-        for (Long matchId : matchIds) {
-            requireMatchAccessible(matchId);
+        List<MatchDeletePreparation> preparations = new ArrayList<>();
+        List<String> blockedMessages = new ArrayList<>();
+        for (Long matchId : orderedMatchIds) {
+            Fx67llDortmundBasicMatch match = requireMatchAccessible(matchId);
+            if (fx67llDortmundBasicMatchMapper.selectMatchIdForUpdate(matchId) == null) {
+                throw new ServiceException("比赛记录不存在或已删除！");
+            }
+            MatchDeletePreparation preparation = prepareMatchDeletion(match);
+            preparations.add(preparation);
+            if (preparation.blockedMessage != null) {
+                blockedMessages.add(preparation.blockedMessage);
+            }
         }
-        for (Long matchId : matchIds) {
-            checkMatchReferenceBeforeDelete(matchId);
+        if (!blockedMessages.isEmpty()) {
+            throw new ServiceException("以下比赛存在业务引用，不能删除：" + String.join("；", blockedMessages));
         }
-        return fx67llDortmundBasicMatchMapper.deleteFx67llDortmundBasicMatchByMatchIds(matchIds);
+        for (MatchDeletePreparation preparation : preparations) {
+            if (!preparation.oddsIds.isEmpty()) {
+                fx67llDortmundOddsMapper.deleteFx67llDortmundOddsByMatchId(preparation.matchId);
+            }
+        }
+        return fx67llDortmundBasicMatchMapper.deleteFx67llDortmundBasicMatchByMatchIds(
+                orderedMatchIds.toArray(new Long[0]));
     }
 
     /**
      * 删除比赛记录信息
+     * <p>单条删除复用批量删除的锁、依赖预检和事务规则，保证与批量入口行为一致。</p>
      *
      * @param matchId 比赛记录主键
      * @return 结果
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int deleteFx67llDortmundBasicMatchByMatchId(Long matchId) {
-        requireMatchAccessible(matchId);
-        checkMatchReferenceBeforeDelete(matchId);
-        return fx67llDortmundBasicMatchMapper.deleteFx67llDortmundBasicMatchByMatchId(matchId);
+        if (matchId == null) {
+            throw new ServiceException("比赛主键不能为空！");
+        }
+        return deleteFx67llDortmundBasicMatchByMatchIds(new Long[] { matchId });
     }
 
     /**
@@ -1409,27 +1443,78 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
     }
 
     /**
-     * 删除前校验比赛是否被倍率、信息点或方案计划引用，被引用时返回统一“已被引用”错误
+     * 将批量主键去空、去重并按升序整理，固定加锁顺序以降低并发删除互相等待的风险。
      *
-     * @param matchId 比赛记录主键
+     * @param matchIds 原始比赛主键集合
+     * @return 已排序去重的比赛主键
      */
-    private void checkMatchReferenceBeforeDelete(Long matchId) {
-        if (fx67llDortmundOddsMapper.countOddsByMatchId(matchId) > 0) {
-            throw new ServiceException("比赛已被倍率记录引用，不能删除");
+    private List<Long> normalizeMatchIdsForDelete(Long[] matchIds) {
+        if (matchIds == null || matchIds.length == 0) {
+            return Collections.emptyList();
         }
-        Fx67llDortmundInfoPoint infoPointQuery = new Fx67llDortmundInfoPoint();
-        infoPointQuery.setMatchId(matchId);
-        List<Fx67llDortmundInfoPoint> infoPointList = fx67llDortmundInfoPointMapper
-                .selectFx67llDortmundInfoPointList(infoPointQuery);
-        if (infoPointList != null && !infoPointList.isEmpty()) {
-            throw new ServiceException("比赛已被信息点引用，不能删除");
+        Set<Long> uniqueIds = new TreeSet<>();
+        for (Long matchId : matchIds) {
+            if (matchId == null) {
+                throw new ServiceException("比赛主键不能为空！");
+            }
+            uniqueIds.add(matchId);
         }
-        Fx67llDortmundPlanMatchRel relQuery = new Fx67llDortmundPlanMatchRel();
-        relQuery.setMatchId(matchId);
-        List<Fx67llDortmundPlanMatchRel> relList = fx67llDortmundPlanMatchRelMapper
-                .selectFx67llDortmundPlanMatchRelList(relQuery);
-        if (relList != null && !relList.isEmpty()) {
-            throw new ServiceException("比赛已被方案计划引用，不能删除");
+        return new ArrayList<>(uniqueIds);
+    }
+
+    /**
+     * 锁定比赛下全部倍率并检查业务硬引用。
+     * <p>倍率本身不是删除障碍：比赛删除允许清理当前有效倍率；只有回报组合、回报证据、信息点
+     * 或方案计划等会破坏历史可追溯性的引用才拒绝删除。返回值中的阻塞说明会直接反馈给前端。</p>
+     *
+     * @param match 已锁定且通过数据范围校验的比赛
+     * @return 单场比赛的删除准备结果
+     */
+    private MatchDeletePreparation prepareMatchDeletion(Fx67llDortmundBasicMatch match) {
+        Long matchId = match.getMatchId();
+        List<Long> oddsIds = fx67llDortmundOddsMapper.selectOddsIdsByMatchIdForUpdate(matchId);
+        if (oddsIds == null) {
+            oddsIds = Collections.emptyList();
+        }
+        int combinationCount = fx67llDortmundReturnCombinationItemMapper
+                .countCombinationReferencesByMatchId(matchId);
+        int evidenceCount = fx67llDortmundReturnEvidenceMapper.countByMatchId(matchId);
+        int infoPointCount = fx67llDortmundInfoPointMapper.countByMatchId(matchId);
+        int planCount = fx67llDortmundPlanMatchRelMapper.countPlansByMatchId(matchId);
+        List<String> references = new ArrayList<>();
+        if (combinationCount > 0) {
+            references.add("关联回报组合 " + combinationCount + " 条");
+        }
+        if (evidenceCount > 0) {
+            references.add("关联回报证据 " + evidenceCount + " 条");
+        }
+        if (infoPointCount > 0) {
+            references.add("关联信息点 " + infoPointCount + " 条");
+        }
+        if (planCount > 0) {
+            references.add("关联方案 " + planCount + " 个");
+        }
+        String blockedMessage = null;
+        if (!references.isEmpty()) {
+            String matchLabel = trim(match.getMatchCode()) == null
+                    ? String.valueOf(matchId) : match.getMatchCode();
+            blockedMessage = "「" + matchLabel + "」" + String.join("、", references);
+        }
+        return new MatchDeletePreparation(matchId, oddsIds, blockedMessage);
+    }
+
+    /**
+     * 单场比赛删除前的锁与依赖快照。
+     */
+    private static class MatchDeletePreparation {
+        private final Long matchId;
+        private final List<Long> oddsIds;
+        private final String blockedMessage;
+
+        private MatchDeletePreparation(Long matchId, List<Long> oddsIds, String blockedMessage) {
+            this.matchId = matchId;
+            this.oddsIds = oddsIds;
+            this.blockedMessage = blockedMessage;
         }
     }
 

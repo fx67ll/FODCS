@@ -75,4 +75,7 @@ public interface Fx67llDortmundPlanMatchRelMapper {
      * @return 结果
      */
     public int deleteFx67llDortmundPlanMatchRelByPlanId(Long planId);
+
+    /** 统计引用指定比赛的方案数量，按方案去重。 */
+    public int countPlansByMatchId(@Param("matchId") Long matchId);
 }

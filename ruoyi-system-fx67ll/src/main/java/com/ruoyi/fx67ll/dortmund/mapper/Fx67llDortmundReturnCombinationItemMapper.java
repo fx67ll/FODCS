@@ -3,6 +3,7 @@ package com.ruoyi.fx67ll.dortmund.mapper;
 import java.util.List;
 
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundReturnCombinationItem;
+import org.apache.ibatis.annotations.Param;
 
 /**
  * 回报组合明细Mapper接口
@@ -30,4 +31,7 @@ public interface Fx67llDortmundReturnCombinationItemMapper {
 
     /** 覆盖导入时按批次删除组合明细，必须先于组合主表删除。 */
     public int deleteByGenerationId(Long generationId);
+
+    /** 统计引用指定比赛或其倍率的回报组合数量，按组合去重。 */
+    public int countCombinationReferencesByMatchId(@Param("matchId") Long matchId);
 }

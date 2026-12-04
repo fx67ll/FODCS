@@ -37,6 +37,15 @@ public interface Fx67llDortmundBasicMatchMapper
     public List<Fx67llDortmundBasicMatch> selectFx67llDortmundBasicMatchListByIds(@Param("matchIds") List<Long> matchIds);
 
     /**
+     * 按主键锁定未删除的比赛记录，供删除流程串行化同一条比赛的并发写操作。
+     * <p>仅校验逻辑删除标记，不限制比赛状态，保证已关闭的历史比赛也能在无业务引用时删除。</p>
+     *
+     * @param matchId 比赛记录主键
+     * @return 比赛主键；不存在或已删除时返回 null
+     */
+    public Long selectMatchIdForUpdate(Long matchId);
+
+    /**
      * 新增比赛记录
      * 
      * @param fx67llDortmundBasicMatch 比赛记录

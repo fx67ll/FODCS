@@ -525,7 +525,8 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
     }
 
     /**
-     * 校验并构造方案手动补充组合。图片不随方案请求提交，保存后通过方案专用图片接口维护。
+     * 校验并构造方案手动补充组合。
+     * <p>图片以 T 状态随整条组合提交，保存时在同一事务内校验归属并绑定；比赛明细变化不影响组合凭证。</p>
      */
     private List<ManualPrepared> prepareManualCombinations(List<Fx67llDortmundReturnCombination> source,
             Long userId, Date now) {
@@ -655,6 +656,8 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
             combination.setUpdateBy(SecurityUtils.getUsername());
             combination.setUpdateTime(now);
             combination.setMatches(items);
+            combination.setImages(input.getImages() == null
+                    ? new ArrayList<>() : new ArrayList<>(input.getImages()));
             normalizeManualActualMetrics(combination);
 
             ManualPrepared value = new ManualPrepared();
@@ -768,10 +771,11 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
                 if (fx67llDortmundReturnCombinationMapper.updateManualCombination(combination) != 1) {
                     throw new ServiceException("手动补充回报组合已被删除或状态变化，请刷新后重试！");
                 }
-                syncManualCombinationItems(combination, userId, now);
+                syncManualCombinationItems(combination, now);
             } else {
                 createManualCombination(planId, combination, value.inputAmount, userId, now);
             }
+            bindManualCombinationTempImages(combination, userId);
             retainedIds.add(combination.getCombinationId());
             saved.add(loadManualCombinationDetails(combination));
         }
@@ -818,10 +822,10 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
         if (fx67llDortmundReturnCombinationMapper.insertManualCombination(combination) != 1) {
             throw new ServiceException("手动补充回报组合创建失败！");
         }
-        syncManualCombinationItems(combination, userId, now);
+        syncManualCombinationItems(combination, now);
     }
 
-    private void syncManualCombinationItems(Fx67llDortmundReturnCombination combination, Long userId, Date now) {
+    private void syncManualCombinationItems(Fx67llDortmundReturnCombination combination, Date now) {
         List<Fx67llDortmundReturnCombinationItem> existingItems = fx67llDortmundReturnCombinationItemMapper
                 .selectItemsByCombinationId(combination.getCombinationId());
         Map<Long, Fx67llDortmundReturnCombinationItem> existingByMatch = new LinkedHashMap<>();
@@ -844,11 +848,6 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
                 fx67llDortmundReturnCombinationItemMapper.insertFx67llDortmundReturnCombinationItem(item);
             } else {
                 item.setItemId(old.getItemId());
-                if (!Objects.equals(old.getOddsId(), item.getOddsId())
-                        || !Objects.equals(old.getSelectionType(), item.getSelectionType())) {
-                    fx67llDortmundReturnImageMapper.detachAndMarkDeleteByItemIds(
-                            Collections.singletonList(old.getItemId()), "手动补充组合更换比赛倍率选择");
-                }
                 if (fx67llDortmundReturnCombinationItemMapper.updateManualCombinationItem(item) != 1) {
                     throw new ServiceException("手动补充回报组合明细更新失败，请刷新后重试！");
                 }
@@ -857,9 +856,47 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
         }
         for (Fx67llDortmundReturnCombinationItem old : existingItems) {
             if (!retainedIds.contains(old.getItemId())) {
-                fx67llDortmundReturnImageMapper.detachAndMarkDeleteByItemIds(
-                        Collections.singletonList(old.getItemId()), "方案手动补充组合移除明细");
                 fx67llDortmundReturnCombinationItemMapper.deleteItemById(old.getItemId());
+            }
+        }
+    }
+
+    /**
+     * 将方案保存请求携带的临时图片绑定到当前轻量组合。
+     * <p>只接受当前用户、未绑定、未过期的 T 图片；整条组合最多保留三张有效图片。</p>
+     */
+    private void bindManualCombinationTempImages(Fx67llDortmundReturnCombination combination, Long userId) {
+        List<Fx67llDortmundReturnImage> images = combination.getImages();
+        if (images == null || images.isEmpty()) {
+            return;
+        }
+        LinkedHashSet<Long> imageIds = new LinkedHashSet<>();
+        for (Fx67llDortmundReturnImage image : images) {
+            if (image == null || image.getImageId() == null || !imageIds.add(image.getImageId())) {
+                throw new ServiceException("方案手动补充组合图片参数不正确，请重新上传！");
+            }
+        }
+        int activeCount = fx67llDortmundReturnImageMapper
+                .countActiveImagesByCombinationId(combination.getCombinationId());
+        if (activeCount + imageIds.size() > MANUAL_IMAGE_MAX_COUNT) {
+            throw new ServiceException("每条手动补充回报组合最多只能保留" + MANUAL_IMAGE_MAX_COUNT + "张有效图片！");
+        }
+        Date now = DateUtils.getNowDate();
+        for (Long imageId : imageIds) {
+            Fx67llDortmundReturnImage image = fx67llDortmundReturnImageMapper.selectByImageIdForUpdate(imageId);
+            if (image == null || !IMAGE_TEMP_STATE.equals(image.getImageState())
+                    || !Objects.equals(userId, image.getUserId())
+                    || image.getCombinationId() != null) {
+                throw new ServiceException("方案手动补充组合图片不存在、已绑定或不属于当前用户！");
+            }
+            if (image.getExpireTime() != null && !image.getExpireTime().after(now)) {
+                throw new ServiceException("方案手动补充组合图片已过期，请重新上传！");
+            }
+        }
+        for (Long imageId : imageIds) {
+            if (fx67llDortmundReturnImageMapper.bindToCombination(
+                    imageId, combination.getCombinationId(), userId) != 1) {
+                throw new ServiceException("方案手动补充组合图片绑定失败，请刷新后重试！");
             }
         }
     }
@@ -868,15 +905,8 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
         if (combination == null || combination.getCombinationId() == null) {
             return;
         }
-        List<Fx67llDortmundReturnCombinationItem> items = fx67llDortmundReturnCombinationItemMapper
-                .selectItemsByCombinationId(combination.getCombinationId());
-        List<Long> itemIds = new ArrayList<>();
-        for (Fx67llDortmundReturnCombinationItem item : items) {
-            itemIds.add(item.getItemId());
-        }
-        if (!itemIds.isEmpty()) {
-            fx67llDortmundReturnImageMapper.detachAndMarkDeleteByItemIds(itemIds, "方案手动补充组合删除");
-        }
+        fx67llDortmundReturnImageMapper.detachAndMarkDeleteByCombinationId(
+                combination.getCombinationId(), "方案手动补充组合删除");
         fx67llDortmundReturnCombinationItemMapper.deleteItemsByCombinationId(combination.getCombinationId());
         fx67llDortmundReturnCombinationMapper.deleteManualCombination(combination.getCombinationId());
         if (combination.getGenerationId() != null) {
@@ -892,15 +922,6 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
                 .selectItemsByCombinationId(combination.getCombinationId());
         List<Fx67llDortmundReturnImage> images = fx67llDortmundReturnImageMapper
                 .selectActiveImagesByCombinationId(combination.getCombinationId());
-        Map<Long, List<Fx67llDortmundReturnImage>> imagesByItem = new LinkedHashMap<>();
-        for (Fx67llDortmundReturnImage image : images) {
-            if (image.getItemId() != null) {
-                imagesByItem.computeIfAbsent(image.getItemId(), key -> new ArrayList<>()).add(image);
-            }
-        }
-        for (Fx67llDortmundReturnCombinationItem item : items) {
-            item.setImages(imagesByItem.getOrDefault(item.getItemId(), new ArrayList<>()));
-        }
         combination.setMatches(items);
         combination.setImages(images);
         combination.setMatchCount(items.size());
@@ -921,28 +942,100 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
     }
 
     /**
-     * 上传方案内手动补充明细图片。
-     * <p>先锁定并校验方案、组合、明细归属，再复用通用图片存储能力；数据库失败时仅补偿本次文件。</p>
+     * 上传方案手动补充组合的临时凭证图片。
+     * <p>先登记 T 状态且不绑定方案/明细，方案保存时再统一绑定到当前轻量组合；未绑定的临时记录由现有清理任务回收。</p>
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Fx67llDortmundReturnImage uploadManualItemImage(Long planId, Long combinationId,
-            Long itemId, MultipartFile file) throws Exception {
+    public Fx67llDortmundReturnImage uploadManualCombinationTempImage(MultipartFile file) throws Exception {
         if (file == null || file.isEmpty()) {
             throw new ServiceException("上传图片不能为空！");
         }
+        if (file.getSize() > DortmundModuleConfig.Content.MAX_RETURN_IMAGE_BYTES) {
+            throw new ServiceException("上传图片大小不能超过"
+                    + (DortmundModuleConfig.Content.MAX_RETURN_IMAGE_BYTES / 1024 / 1024) + "MB！");
+        }
+        String objectKey = FileUploadUtils.upload(RuoYiConfig.getUploadPath(), file, MimeTypeUtils.IMAGE_EXTENSION);
+        Date now = DateUtils.getNowDate();
+        String username = SecurityUtils.getUsername();
+        Fx67llDortmundReturnImage image = new Fx67llDortmundReturnImage();
+        image.setCombinationId(null);
+        image.setObjectKey(objectKey);
+        image.setOriginalName(limitText(file.getOriginalFilename(), MANUAL_IMAGE_ORIGINAL_NAME_LENGTH));
+        image.setContentType(limitText(file.getContentType(), MANUAL_IMAGE_CONTENT_TYPE_LENGTH));
+        image.setFileSize(file.getSize());
+        image.setUserId(SecurityUtils.getUserId());
+        image.setImageState(IMAGE_TEMP_STATE);
+        image.setExpireTime(new Date(now.getTime()
+                + Math.max(dortmundRuntimeProperties.getReturn().getImage().getTempHours(), 1) * MILLIS_PER_HOUR));
+        image.setDeleteAttempts(0);
+        image.setCreateBy(username);
+        image.setCreateTime(now);
+        image.setUpdateBy(username);
+        image.setUpdateTime(now);
+        try {
+            if (fx67llDortmundReturnImageMapper.insertImage(image) != 1) {
+                throw new ServiceException("方案手动补充组合临时图片登记失败，请重新上传！");
+            }
+        } catch (Exception e) {
+            deleteUploadedImageQuietly(objectKey);
+            if (e instanceof ServiceException) {
+                throw (ServiceException) e;
+            }
+            throw new ServiceException("方案手动补充组合临时图片上传失败，请重新上传！");
+        }
+        return image;
+    }
+
+    /**
+     * 删除当前用户尚未绑定的方案手动补充组合临时图片。
+     * <p>只允许删除 T 状态且组合、明细均为空的登记，删除动作复用现有 D 状态清理流程。</p>
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int removeManualCombinationTempImage(Long imageId) {
+        if (imageId == null) {
+            throw new ServiceException("图片主键不能为空！");
+        }
+        Long userId = SecurityUtils.getUserId();
+        Fx67llDortmundReturnImage image = fx67llDortmundReturnImageMapper.selectByImageIdForUpdate(imageId);
+        if (image == null || !IMAGE_TEMP_STATE.equals(image.getImageState())
+                || image.getCombinationId() != null
+                || !Objects.equals(userId, image.getUserId())) {
+            throw new ServiceException("临时图片不存在、已绑定或不属于当前用户！");
+        }
+        if (fx67llDortmundReturnImageMapper.markDeletePending(imageId, "用户删除方案手动补充组合临时图片") != 1) {
+            throw new ServiceException("临时图片状态已变化，请刷新后重试！");
+        }
+        return 1;
+    }
+
+    /**
+     * 上传方案内手动补充组合图片。
+     * <p>先锁定并校验方案、组合归属，再复用通用图片存储能力；图片归属整条组合，数据库失败时仅补偿本次文件。</p>
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Fx67llDortmundReturnImage uploadManualCombinationImage(Long planId, Long combinationId,
+            MultipartFile file) throws Exception {
+        if (file == null || file.isEmpty()) {
+            throw new ServiceException("上传图片不能为空！");
+        }
+        if (file.getSize() > DortmundModuleConfig.Content.MAX_RETURN_IMAGE_BYTES) {
+            throw new ServiceException("上传图片大小不能超过"
+                    + (DortmundModuleConfig.Content.MAX_RETURN_IMAGE_BYTES / 1024 / 1024) + "MB！");
+        }
         Fx67llDortmundReturnCombination combination = requireManualPlanCombination(planId, combinationId, true);
-        requireManualCombinationItem(combinationId, itemId);
-        if (fx67llDortmundReturnImageMapper.countActiveImagesByItemId(itemId) >= MANUAL_IMAGE_MAX_COUNT) {
-            throw new ServiceException("每条比赛倍率记录最多只能保留" + MANUAL_IMAGE_MAX_COUNT + "张有效图片！");
+        if (fx67llDortmundReturnImageMapper.countActiveImagesByCombinationId(combinationId)
+                >= MANUAL_IMAGE_MAX_COUNT) {
+            throw new ServiceException("每条手动补充回报组合最多只能保留" + MANUAL_IMAGE_MAX_COUNT + "张有效图片！");
         }
 
         String objectKey = FileUploadUtils.upload(RuoYiConfig.getUploadPath(), file, MimeTypeUtils.IMAGE_EXTENSION);
         Date now = DateUtils.getNowDate();
         String username = SecurityUtils.getUsername();
         Fx67llDortmundReturnImage image = new Fx67llDortmundReturnImage();
-        image.setCombinationId(combinationId);
-        image.setItemId(itemId);
+        image.setCombinationId(null);
         image.setObjectKey(objectKey);
         image.setOriginalName(limitText(file.getOriginalFilename(), MANUAL_IMAGE_ORIGINAL_NAME_LENGTH));
         image.setContentType(limitText(file.getContentType(), MANUAL_IMAGE_CONTENT_TYPE_LENGTH));
@@ -960,8 +1053,8 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
             if (fx67llDortmundReturnImageMapper.insertImage(image) != 1) {
                 throw new ServiceException("方案手动补充组合图片登记失败，请重新上传！");
             }
-            if (fx67llDortmundReturnImageMapper.bindToItem(
-                    image.getImageId(), combinationId, itemId, combination.getUserId()) != 1) {
+            if (fx67llDortmundReturnImageMapper.bindToCombination(
+                    image.getImageId(), combinationId, combination.getUserId()) != 1) {
                 throw new ServiceException("方案手动补充组合图片绑定失败，请刷新后重试！");
             }
         } catch (Exception e) {
@@ -971,27 +1064,27 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
             }
             throw new ServiceException("方案手动补充组合图片上传失败，请重新上传！");
         }
+        image.setCombinationId(combinationId);
         image.setImageState(IMAGE_BOUND_STATE);
         image.setExpireTime(null);
         return image;
     }
 
     /**
-     * 删除方案内手动补充明细图片。登记先转为待删除，由现有图片清理任务回收对象文件。
+     * 删除方案内手动补充组合图片。登记先转为待删除，由现有图片清理任务回收对象文件。
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public int removeManualItemImage(Long planId, Long combinationId, Long itemId, Long imageId) {
+    public int removeManualCombinationImage(Long planId, Long combinationId, Long imageId) {
         if (imageId == null) {
             throw new ServiceException("图片主键不能为空！");
         }
         Fx67llDortmundReturnCombination combination = requireManualPlanCombination(planId, combinationId, true);
-        requireManualCombinationItem(combinationId, itemId);
         Fx67llDortmundReturnImage image = fx67llDortmundReturnImageMapper.selectByImageIdForUpdate(imageId);
         if (image == null || !combinationId.equals(image.getCombinationId())
-                || !itemId.equals(image.getItemId()) || !IMAGE_BOUND_STATE.equals(image.getImageState())
+                || !IMAGE_BOUND_STATE.equals(image.getImageState())
                 || !combination.getUserId().equals(image.getUserId())) {
-            throw new ServiceException("方案手动补充组合图片不存在、已删除或不属于当前明细！");
+            throw new ServiceException("方案手动补充组合图片不存在、已删除或不属于当前组合！");
         }
         if (fx67llDortmundReturnImageMapper.markDeletePending(imageId, "用户删除方案手动补充组合图片") != 1) {
             throw new ServiceException("方案手动补充组合图片状态已变化，请刷新后重试！");
@@ -1025,18 +1118,6 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
             throw new ServiceException("手动补充回报组合不属于当前方案！");
         }
         return combination;
-    }
-
-    private Fx67llDortmundReturnCombinationItem requireManualCombinationItem(Long combinationId, Long itemId) {
-        if (itemId == null) {
-            throw new ServiceException("组合明细主键不能为空！");
-        }
-        Fx67llDortmundReturnCombinationItem item = fx67llDortmundReturnCombinationItemMapper
-                .selectItemByIdForUpdate(itemId);
-        if (item == null || !combinationId.equals(item.getCombinationId())) {
-            throw new ServiceException("组合明细不存在或不属于当前手动补充回报组合！");
-        }
-        return item;
     }
 
     private void deleteUploadedImageQuietly(String objectKey) {

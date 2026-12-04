@@ -203,6 +203,14 @@
         order by m.match_id
     </select>
 
+    <select id="selectMatchIdForUpdate" parameterType="Long" resultType="Long">
+        select match_id
+        from fx67ll_dortmund_match
+        where match_id = #{matchId}
+          and del_flag = '0'
+        for update
+    </select>
+
     <insert id="insertFx67llDortmundBasicMatch" parameterType="Fx67llDortmundBasicMatch" useGeneratedKeys="true"
             keyProperty="matchId">
         insert into fx67ll_dortmund_match

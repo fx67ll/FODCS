@@ -64,4 +64,10 @@
         where generation_id = #{generationId}
         order by evidence_code, evidence_id
     </select>
+
+    <select id="countByMatchId" parameterType="Long" resultType="int">
+        select count(1)
+        from fx67ll_dortmund_return_evidence
+        where match_id = #{matchId}
+    </select>
 </mapper>

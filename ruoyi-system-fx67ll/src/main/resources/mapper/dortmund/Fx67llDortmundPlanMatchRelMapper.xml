@@ -101,4 +101,10 @@
         from fx67ll_dortmund_plan_match_rel
         where plan_id = #{planId}
     </delete>
+
+    <select id="countPlansByMatchId" parameterType="Long" resultType="int">
+        select count(distinct plan_id)
+        from fx67ll_dortmund_plan_match_rel
+        where match_id = #{matchId}
+    </select>
 </mapper>

@@ -376,7 +376,6 @@ CREATE TABLE `fx67ll_dortmund_return_combination_item` (
 CREATE TABLE `fx67ll_dortmund_return_image` (
   `image_id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '图片登记唯一标识（主键）',
   `combination_id` bigint(20) DEFAULT NULL COMMENT '关联的回报组合ID；T状态未绑定时为空，B状态必须指向已采用组合',
-  `item_id` bigint(20) DEFAULT NULL COMMENT '关联的组合明细ID；M模式必须指向具体比赛倍率明细，S/A模式为空',
   `object_key` varchar(512) NOT NULL COMMENT 'RuoYi返回的相对对象键，全局唯一，不保存服务器绝对路径',
   `original_name` varchar(255) DEFAULT NULL COMMENT '上传原始文件名',
   `content_type` varchar(128) DEFAULT NULL COMMENT '文件MIME类型',
@@ -394,12 +393,10 @@ CREATE TABLE `fx67ll_dortmund_return_image` (
   PRIMARY KEY (`image_id`),
   UNIQUE KEY `uk_return_image_object_key` (`object_key`) COMMENT '对象键全局唯一',
   KEY `idx_return_image_combination_state` (`combination_id`, `image_state`) COMMENT '组合+状态索引（详情、计数与按组合清理）',
-  KEY `idx_return_image_item_state` (`item_id`, `image_state`) COMMENT '明细+状态索引（M模式按明细计数与清理）',
   KEY `idx_return_image_user_state_time` (`user_id`, `image_state`, `create_time`) COMMENT '用户+状态+上传时间索引',
   KEY `idx_return_image_cleanup_expire` (`image_state`, `expire_time`) COMMENT 'T状态过期回收索引',
   KEY `idx_return_image_cleanup_retry` (`image_state`, `next_retry_time`) COMMENT 'D/Q状态重试回收索引',
-  FOREIGN KEY (`combination_id`) REFERENCES `fx67ll_dortmund_return_combination` (`combination_id`) ON DELETE RESTRICT,
-  FOREIGN KEY (`item_id`) REFERENCES `fx67ll_dortmund_return_combination_item` (`item_id`) ON DELETE RESTRICT
+  FOREIGN KEY (`combination_id`) REFERENCES `fx67ll_dortmund_return_combination` (`combination_id`) ON DELETE RESTRICT
 ) ENGINE=innodb DEFAULT CHARSET=utf8mb4 COMMENT='回报组合图片登记与孤儿回收表';
 
 -- ----------------------------

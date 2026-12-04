@@ -3,6 +3,7 @@ package com.ruoyi.fx67ll.dortmund.mapper;
 import java.util.List;
 
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundInfoPoint;
+import org.apache.ibatis.annotations.Param;
 
 /**
  * 统一信息点Mapper接口
@@ -60,4 +61,7 @@ public interface Fx67llDortmundInfoPointMapper {
     public int deleteFx67llDortmundInfoPointByInfoPointIds(Long[] infoPointIds);
 
     public int countSeasonInfoPointsBySeasonId(Long seasonId);
+
+    /** 统计引用指定比赛的信息点数量，用于删除前依赖校验。 */
+    public int countByMatchId(@Param("matchId") Long matchId);
 }

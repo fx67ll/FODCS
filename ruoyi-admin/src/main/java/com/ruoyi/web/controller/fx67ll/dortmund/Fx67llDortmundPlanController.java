@@ -80,6 +80,18 @@ public class Fx67llDortmundPlanController extends BaseController {
     }
 
     /**
+     * APP 上传方案内手动补充组合的凭证图片。
+     * <p>不依赖管理端菜单权限，但服务层继续校验当前用户数据范围、方案归属和整条组合三张图片上限。</p>
+     */
+    @Log(title = "APP 手动补充回报组合图片", businessType = BusinessType.INSERT)
+    @PostMapping("/uploadManualCombinationImageForApp/{planId:\\d+}/{combinationId:\\d+}")
+    public AjaxResult uploadManualCombinationImageForApp(@PathVariable("planId") Long planId,
+            @PathVariable("combinationId") Long combinationId, @RequestParam("file") MultipartFile file)
+            throws Exception {
+        return success(fx67llDortmundPlanService.uploadManualCombinationImage(planId, combinationId, file));
+    }
+
+    /**
      * 导出方案计划列表
      */
     @PreAuthorize("@ss.hasPermi('dortmund:plan:export')")
@@ -128,6 +140,27 @@ public class Fx67llDortmundPlanController extends BaseController {
     }
 
     /**
+     * 上传方案手动补充组合的临时凭证图片。
+     */
+    @PreAuthorize("@ss.hasPermi('dortmund:plan:edit')")
+    @Log(title = "手动补充回报组合临时图片", businessType = BusinessType.INSERT)
+    @PostMapping("/manual-combination/temp-image")
+    public AjaxResult uploadManualCombinationTempImage(@RequestParam("file") MultipartFile file)
+            throws Exception {
+        return success(fx67llDortmundPlanService.uploadManualCombinationTempImage(file));
+    }
+
+    /**
+     * 删除尚未绑定方案明细的临时凭证图片。
+     */
+    @PreAuthorize("@ss.hasPermi('dortmund:plan:edit')")
+    @Log(title = "手动补充回报组合临时图片", businessType = BusinessType.DELETE)
+    @DeleteMapping("/manual-combination/temp-image/{imageId:\\d+}")
+    public AjaxResult removeManualCombinationTempImage(@PathVariable("imageId") Long imageId) {
+        return toAjax(fx67llDortmundPlanService.removeManualCombinationTempImage(imageId));
+    }
+
+    /**
      * 新增方案计划
      */
     @PreAuthorize("@ss.hasPermi('dortmund:plan:add')")
@@ -150,27 +183,27 @@ public class Fx67llDortmundPlanController extends BaseController {
     }
 
     /**
-     * 上传方案内手动补充组合明细的凭证图片
+     * 上传方案内手动补充组合的凭证图片。
+     * <p>轻量组合的图片归属整条组合，不再按比赛倍率明细拆分。</p>
      */
     @PreAuthorize("@ss.hasPermi('dortmund:plan:edit')")
     @Log(title = "手动补充回报组合图片", businessType = BusinessType.INSERT)
-    @PostMapping("/{planId:\\d+}/manual-combination/{combinationId:\\d+}/item/{itemId:\\d+}/image")
-    public AjaxResult uploadManualItemImage(@PathVariable("planId") Long planId,
-            @PathVariable("combinationId") Long combinationId, @PathVariable("itemId") Long itemId,
-            @RequestParam("file") MultipartFile file) throws Exception {
-        return success(fx67llDortmundPlanService.uploadManualItemImage(planId, combinationId, itemId, file));
+    @PostMapping("/{planId:\\d+}/manual-combination/{combinationId:\\d+}/image")
+    public AjaxResult uploadManualCombinationImage(@PathVariable("planId") Long planId,
+            @PathVariable("combinationId") Long combinationId, @RequestParam("file") MultipartFile file)
+            throws Exception {
+        return success(fx67llDortmundPlanService.uploadManualCombinationImage(planId, combinationId, file));
     }
 
     /**
-     * 删除方案内手动补充组合明细的凭证图片
+     * 删除方案内手动补充组合的凭证图片
      */
     @PreAuthorize("@ss.hasPermi('dortmund:plan:edit')")
     @Log(title = "手动补充回报组合图片", businessType = BusinessType.DELETE)
-    @DeleteMapping("/{planId:\\d+}/manual-combination/{combinationId:\\d+}/item/{itemId:\\d+}/image/{imageId:\\d+}")
-    public AjaxResult removeManualItemImage(@PathVariable("planId") Long planId,
-            @PathVariable("combinationId") Long combinationId, @PathVariable("itemId") Long itemId,
-            @PathVariable("imageId") Long imageId) {
-        return toAjax(fx67llDortmundPlanService.removeManualItemImage(planId, combinationId, itemId, imageId));
+    @DeleteMapping("/{planId:\\d+}/manual-combination/{combinationId:\\d+}/image/{imageId:\\d+}")
+    public AjaxResult removeManualCombinationImage(@PathVariable("planId") Long planId,
+            @PathVariable("combinationId") Long combinationId, @PathVariable("imageId") Long imageId) {
+        return toAjax(fx67llDortmundPlanService.removeManualCombinationImage(planId, combinationId, imageId));
     }
 
     /**

@@ -145,4 +145,15 @@
         delete from fx67ll_dortmund_return_combination_item
         where combination_id = #{combinationId}
     </delete>
+
+    <select id="countCombinationReferencesByMatchId" parameterType="Long" resultType="int">
+        select count(distinct combination_id)
+        from fx67ll_dortmund_return_combination_item
+        where match_id = #{matchId}
+           or odds_id in (
+               select odds_id
+               from fx67ll_dortmund_odds
+               where match_id = #{matchId}
+           )
+    </select>
 </mapper>
