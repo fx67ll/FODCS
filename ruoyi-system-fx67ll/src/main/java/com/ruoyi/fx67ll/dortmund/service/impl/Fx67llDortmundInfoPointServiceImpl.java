@@ -92,7 +92,13 @@ public class Fx67llDortmundInfoPointServiceImpl implements IFx67llDortmundInfoPo
         if (!hasAllDataScope()) {
             fx67llDortmundInfoPoint.setUserId(SecurityUtils.getUserId());
         }
-        return fx67llDortmundInfoPointMapper.selectFx67llDortmundInfoPointList(fx67llDortmundInfoPoint);
+        List<Fx67llDortmundInfoPoint> infoPoints =
+                fx67llDortmundInfoPointMapper.selectFx67llDortmundInfoPointList(fx67llDortmundInfoPoint);
+        // 列表卡片与关联球队列都依赖数组契约；T 类型统一补齐关系，M 类型保留空集合。
+        for (Fx67llDortmundInfoPoint infoPoint : infoPoints) {
+            fillTeamRels(infoPoint);
+        }
+        return infoPoints;
     }
 
     /**

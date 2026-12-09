@@ -26,6 +26,25 @@
         <result property="delFlag" column="del_flag"/>
     </resultMap>
 
+    <!--
+    回报组合逐场倍率统计不使用驼峰自动映射，必须显式声明下划线别名，
+    否则组合标题、球队名称、选择类型和赛果字段在接口中会全部为空。
+    -->
+    <resultMap type="Fx67llDortmundOddsStatistic" id="Fx67llDortmundOddsStatisticResult">
+        <result property="combinationId" column="combination_id"/>
+        <result property="combinationCode" column="combination_code"/>
+        <result property="combinationTitle" column="combination_title"/>
+        <result property="matchId" column="match_id"/>
+        <result property="matchCode" column="match_code"/>
+        <result property="homeTeamName" column="home_team_name"/>
+        <result property="awayTeamName" column="away_team_name"/>
+        <result property="matchTime" column="match_time"/>
+        <result property="selectionType" column="selection_type"/>
+        <result property="oddsValueSnapshot" column="odds_value_snapshot"/>
+        <result property="matchResult" column="match_result"/>
+        <result property="oddsResult" column="odds_result"/>
+    </resultMap>
+
     <sql id="selectFx67llDortmundPlanVo">
         select plan_id,
                plan_content,
@@ -90,7 +109,7 @@
     </select>
 
     <select id="selectOddsStatisticsByPlanId" parameterType="java.lang.Long"
-            resultType="Fx67llDortmundOddsStatistic">
+            resultMap="Fx67llDortmundOddsStatisticResult">
         select c.combination_id,
                c.combination_code,
                c.combination_title,

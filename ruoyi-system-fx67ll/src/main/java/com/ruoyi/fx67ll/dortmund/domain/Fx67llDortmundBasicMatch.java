@@ -142,6 +142,11 @@ public class Fx67llDortmundBasicMatch extends BaseEntity {
     private Boolean pendingRegistration;
 
     /**
+     * 仅查询已登记记录（非表列）：常规赛果或倍率赛果至少一项已登记。
+     */
+    private Boolean registeredOnly;
+
+    /**
      * 比赛业务备注（如轮次、特殊说明）
      */
     @Excel(name = "比赛业务备注", readConverterExp = "如=轮次、特殊说明")
@@ -404,6 +409,14 @@ public class Fx67llDortmundBasicMatch extends BaseEntity {
         this.pendingRegistration = pendingRegistration;
     }
 
+    public Boolean getRegisteredOnly() {
+        return registeredOnly;
+    }
+
+    public void setRegisteredOnly(Boolean registeredOnly) {
+        this.registeredOnly = registeredOnly;
+    }
+
     public void setMatchRemark(String matchRemark) {
         this.matchRemark = matchRemark;
     }
@@ -535,6 +548,7 @@ public class Fx67llDortmundBasicMatch extends BaseEntity {
                 .append("oddsResult", getOddsResult())
                 .append("oddsResultFilters", getOddsResultFilters())
                 .append("pendingRegistration", getPendingRegistration())
+                .append("registeredOnly", getRegisteredOnly())
                 .append("matchRemark", getMatchRemark())
                 .append("newSeason", getNewSeason())
                 .append("newHomeTeam", getNewHomeTeam())

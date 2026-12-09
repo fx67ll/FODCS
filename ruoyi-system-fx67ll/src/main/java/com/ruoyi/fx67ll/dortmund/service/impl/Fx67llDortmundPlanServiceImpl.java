@@ -1294,27 +1294,84 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
 
     private String formatPlanSummary(Fx67llDortmundPlan plan, List<Fx67llDortmundReturnCombination> combinations) {
         StringBuilder builder = new StringBuilder();
-        builder.append("方案计划：").append(plan.getPlanContent()).append('\n');
-        builder.append("预计本金：").append(plan.getPlanExpectedPrincipal()).append('\n');
-        builder.append("预计倍率：").append(plan.getPlanExpectedOdds()).append('\n');
-        builder.append("预计回报：").append(plan.getPlanExpectedReturn()).append('\n');
-        builder.append("实际本金：").append(plan.getPlanActualPrincipal()).append('\n');
-        builder.append("实际倍率：").append(plan.getPlanActualOdds()).append('\n');
-        builder.append("实际回报：").append(plan.getPlanActualReturn()).append('\n');
-        builder.append("回报组合数：").append(combinations.size()).append('\n');
         for (int i = 0; i < combinations.size(); i++) {
             Fx67llDortmundReturnCombination combination = combinations.get(i);
-            builder.append(i + 1).append(". ").append(combination.getCombinationTitle())
-                    .append("｜组合倍率：").append(combination.getCombinedOdds())
-                    .append("｜预计回报：").append(combination.getEstimatedReturn())
-                    .append("｜比赛数：").append(combination.getMatchCount()).append('\n');
+            builder.append(i + 1).append(". ").append(planSummaryCombinationTitle(combination)).append('\n');
+            Map<String, List<Fx67llDortmundReturnCombinationItem>> matches = new LinkedHashMap<>();
+            if (combination.getMatches() != null) {
+                for (Fx67llDortmundReturnCombinationItem item : combination.getMatches()) {
+                    if (item == null) {
+                        continue;
+                    }
+                    String matchKey = item.getMatchId() != null ? "id:" + item.getMatchId()
+                            : "code:" + item.getMatchCode();
+                    matches.computeIfAbsent(matchKey, key -> new ArrayList<>()).add(item);
+                }
+            }
+            if (matches.isEmpty()) {
+                builder.append("   - 暂无比赛明细\n");
+                continue;
+            }
+            for (List<Fx67llDortmundReturnCombinationItem> matchItems : matches.values()) {
+                Fx67llDortmundReturnCombinationItem first = matchItems.get(0);
+                builder.append("   - ").append(planSummaryMatchLabel(first)).append("：");
+                LinkedHashSet<String> selections = new LinkedHashSet<>();
+                for (Fx67llDortmundReturnCombinationItem matchItem : matchItems) {
+                    selections.add(planSummarySelectionLabel(matchItem.getSelectionType()));
+                }
+                builder.append(String.join("、", selections)).append('\n');
+            }
         }
-        if (plan.getPlanRemark() != null && !plan.getPlanRemark().trim().isEmpty()) {
-            builder.append("说明：").append(plan.getPlanRemark());
-        } else if (builder.length() > 0 && builder.charAt(builder.length() - 1) == '\n') {
+        if (builder.length() > 0 && builder.charAt(builder.length() - 1) == '\n') {
             builder.deleteCharAt(builder.length() - 1);
         }
         return builder.toString();
+    }
+
+    private String planSummaryCombinationTitle(Fx67llDortmundReturnCombination combination) {
+        if (combination.getCombinationTitle() != null && !combination.getCombinationTitle().trim().isEmpty()) {
+            return combination.getCombinationTitle().trim();
+        }
+        if (combination.getCombinationCode() != null && !combination.getCombinationCode().trim().isEmpty()) {
+            return combination.getCombinationCode().trim();
+        }
+        return "未命名回报组合";
+    }
+
+    private String planSummaryMatchLabel(Fx67llDortmundReturnCombinationItem item) {
+        String homeTeam = item.getHomeTeamName() == null ? "" : item.getHomeTeamName().trim();
+        String awayTeam = item.getAwayTeamName() == null ? "" : item.getAwayTeamName().trim();
+        if (!homeTeam.isEmpty() || !awayTeam.isEmpty()) {
+            return (homeTeam.isEmpty() ? "主队待补充" : homeTeam) + " vs "
+                    + (awayTeam.isEmpty() ? "客队待补充" : awayTeam);
+        }
+        if (item.getMatchSummary() != null && !item.getMatchSummary().trim().isEmpty()) {
+            return item.getMatchSummary().trim();
+        }
+        return item.getMatchCode() == null || item.getMatchCode().trim().isEmpty()
+                ? "比赛信息待补充" : item.getMatchCode().trim();
+    }
+
+    private String planSummarySelectionLabel(String selectionType) {
+        if (selectionType == null) {
+            return "选择类型待补充";
+        }
+        switch (selectionType.trim()) {
+            case "HW":
+                return "主胜";
+            case "DR":
+                return "平局";
+            case "AW":
+                return "客胜";
+            case "HH":
+                return "让分主胜";
+            case "HD":
+                return "让分平";
+            case "HA":
+                return "让分客胜";
+            default:
+                return selectionType.trim();
+        }
     }
 
     private boolean sameIds(List<Long> left, List<Long> right) {

@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.ruoyi.common.exception.ServiceException;
@@ -91,6 +92,13 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
 
     /** 去除英文球队名称末尾的通用俱乐部词，保留具有辨识度的主体名称。 */
     private static final Pattern TEAM_NAME_EN_SUFFIX = Pattern.compile("(footballclub|football|afc|fc|cf|sc|ac|club)$");
+
+    /** 球队备注中的命名补充标签，支持中英文冒号和“命名/名称”两种历史写法。 */
+    private static final Pattern TEAM_REMARK_ALIAS_PREFIX =
+            Pattern.compile("(?:球队命名补充|球队名称补充)\\s*[：:]\\s*");
+
+    /** 命名补充内的别名分隔符，统一支持中英文逗号、顿号和分号。 */
+    private static final Pattern TEAM_REMARK_ALIAS_SEPARATOR = Pattern.compile("[,，、;；]+");
 
     /** 自动生成倍率编码的随机源；与手工新增保持相同的可读编码结构。 */
     private static final SecureRandom MULTIPLIER_CODE_RANDOM = new SecureRandom();
@@ -1040,8 +1048,7 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
             for (Fx67llDortmundBasicTeam team : teams) {
                 boolean matchedRow = code != null
                         ? code.equals(trim(team.getTeamCode()))
-                        : name.equals(trim(team.getTeamName())) || name.equals(trim(team.getTeamNameShort()))
-                                || name.equals(trim(team.getTeamNameEn()));
+                        : matchesTeamName(team, name);
                 if (!matchedRow) {
                     continue;
                 }
@@ -1056,6 +1063,53 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
     }
 
     /**
+     * 判断导入名称是否命中球队全称、简称、英文名或 team_remark 中的官方补充别名。
+     * <p>补充别名格式为“球队命名补充：别名A，别名B”，命中后与标准名称一样视为完整匹配，
+     * 不再要求用户二次采用候选。</p>
+     */
+    private boolean matchesTeamName(Fx67llDortmundBasicTeam team, String inputName) {
+        if (team == null || inputName == null) {
+            return false;
+        }
+        if (inputName.equals(trim(team.getTeamName())) || inputName.equals(trim(team.getTeamNameShort()))
+                || inputName.equals(trim(team.getTeamNameEn()))) {
+            return true;
+        }
+        for (String alias : parseTeamRemarkAliases(team.getTeamRemark())) {
+            if (inputName.equals(alias)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 解析球队备注中的补充名称；未包含标准标签时返回空集合，避免把普通备注当作别名。
+     */
+    private List<String> parseTeamRemarkAliases(String teamRemark) {
+        String remark = trim(teamRemark);
+        if (remark == null) {
+            return Collections.emptyList();
+        }
+        Matcher matcher = TEAM_REMARK_ALIAS_PREFIX.matcher(remark);
+        if (!matcher.find()) {
+            return Collections.emptyList();
+        }
+        String aliasText = remark.substring(matcher.end()).trim();
+        if (aliasText.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> aliases = new ArrayList<>();
+        for (String alias : TEAM_REMARK_ALIAS_SEPARATOR.split(aliasText)) {
+            String trimmedAlias = trim(alias);
+            if (trimmedAlias != null && !aliases.contains(trimmedAlias)) {
+                aliases.add(trimmedAlias);
+            }
+        }
+        return aliases;
+    }
+
+    /**
      * 在所有可见球队中返回唯一最高相似度候选；低于阈值或名称不可归一化时不返回建议。
      */
     private Fx67llDortmundMatchImportValidationResult.TeamMatch findBestTeamCandidate(
@@ -1064,8 +1118,13 @@ public class Fx67llDortmundBasicMatchServiceImpl implements IFx67llDortmundBasic
         double bestScore = 0D;
         if (teams != null) {
             for (Fx67llDortmundBasicTeam team : teams) {
+                List<String> candidateNames = new ArrayList<>();
+                candidateNames.add(team.getTeamName());
+                candidateNames.add(team.getTeamNameShort());
+                candidateNames.add(team.getTeamNameEn());
+                candidateNames.addAll(parseTeamRemarkAliases(team.getTeamRemark()));
                 double score = bestTeamNameSimilarity(inputName,
-                        team.getTeamName(), team.getTeamNameShort(), team.getTeamNameEn());
+                        candidateNames.toArray(new String[0]));
                 // 同分时保留列表首个候选，保证同一请求结果稳定；仍由用户二次确认后才采用。
                 if (score > bestScore + 0.000001D) {
                     bestScore = score;

@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.fx67ll.dortmund.mapper.Fx67llDortmundOverviewMapper">
+
+    <resultMap type="Fx67llDortmundOverviewStatistic" id="Fx67llDortmundOverviewStatisticResult">
+        <result property="generatedAt" column="generated_at"/>
+        <result property="planTotal" column="plan_total"/>
+        <result property="actualRecordedPlanTotal" column="actual_recorded_plan_total"/>
+        <result property="summaryPendingPlanTotal" column="summary_pending_plan_total"/>
+        <result property="linkedCombinationTotal" column="linked_combination_total"/>
+        <result property="planActualPrincipalTotal" column="plan_actual_principal_total"/>
+        <result property="planActualReturnTotal" column="plan_actual_return_total"/>
+        <result property="planActualProfitTotal" column="plan_actual_profit_total"/>
+        <result property="adoptedAiTotal" column="adopted_ai_total"/>
+        <result property="evaluatedCombinationTotal" column="evaluated_combination_total"/>
+        <result property="exactHitCombinationTotal" column="exact_hit_combination_total"/>
+        <result property="evaluatedSelectionTotal" column="evaluated_selection_total"/>
+        <result property="hitSelectionTotal" column="hit_selection_total"/>
+        <result property="verifiedAiTotal" column="verified_ai_total"/>
+        <result property="failedVerificationAiTotal" column="failed_verification_ai_total"/>
+        <result property="unverifiedAiTotal" column="unverified_ai_total"/>
+        <result property="matchTotal" column="match_total"/>
+        <result property="evaluatedMatchTotal" column="evaluated_match_total"/>
+        <result property="pendingMatchResultTotal" column="pending_match_result_total"/>
+        <result property="activeOddsMatchTotal" column="active_odds_match_total"/>
+        <result property="batchTotal" column="batch_total"/>
+        <result property="processingBatchTotal" column="processing_batch_total"/>
+        <result property="successBatchTotal" column="success_batch_total"/>
+        <result property="failedBatchTotal" column="failed_batch_total"/>
+        <result property="manualPendingBatchTotal" column="manual_pending_batch_total"/>
+        <result property="recent24hBatchTotal" column="recent_24h_batch_total"/>
+        <result property="averageBatchDurationSeconds" column="average_batch_duration_seconds"/>
+    </resultMap>
+
+    <resultMap type="Fx67llDortmundOverviewBatch" id="Fx67llDortmundOverviewBatchResult">
+        <result property="generationId" column="generation_id"/>
+        <result property="generationCode" column="generation_code"/>
+        <result property="generationMode" column="generation_mode"/>
+        <result property="generationStatus" column="generation_status"/>
+        <result property="resultSource" column="result_source"/>
+        <result property="generatedCount" column="generated_count"/>
+        <result property="attemptCount" column="attempt_count"/>
+        <result property="startedTime" column="started_time"/>
+        <result property="finishedTime" column="finished_time"/>
+        <result property="durationSeconds" column="duration_seconds"/>
+        <result property="generationRemark" column="generation_remark"/>
+    </resultMap>
+
+    <!--
+    总览只做只读聚合：计划、回报组合、比赛与批次均使用现有索引，不加载快照和大文本字段。
+    采用组合命中率以已采用的自动AI/人工AI组合为样本；手动补充隐藏批次及轻量组合不纳入AI质量样本。
+    -->
+    <select id="selectOverviewStatistics" resultMap="Fx67llDortmundOverviewStatisticResult">
+        select now() as generated_at,
+               coalesce(accuracy.evaluated_combination_total, 0) as evaluated_combination_total,
+               coalesce(accuracy.exact_hit_combination_total, 0) as exact_hit_combination_total,
+               coalesce(accuracy.evaluated_selection_total, 0) as evaluated_selection_total,
+               coalesce(accuracy.hit_selection_total, 0) as hit_selection_total,
+               (select count(*)
+                from fx67ll_dortmund_plan p
+                where p.del_flag = '0'
+                <if test="ownerUserId != null">and p.user_id = #{ownerUserId}</if>) as plan_total,
+               (select count(*)
+                from fx67ll_dortmund_plan p
+                where p.del_flag = '0'
+                  and p.plan_actual_principal &gt; 0
+                <if test="ownerUserId != null">and p.user_id = #{ownerUserId}</if>) as actual_recorded_plan_total,
+               (select count(*)
+                from fx67ll_dortmund_plan p
+                where p.del_flag = '0'
+                  and p.summary_update_flag = 'Y'
+                <if test="ownerUserId != null">and p.user_id = #{ownerUserId}</if>) as summary_pending_plan_total,
+               (select count(*)
+                from fx67ll_dortmund_plan_return_rel r
+                inner join fx67ll_dortmund_plan p on p.plan_id = r.plan_id
+                where p.del_flag = '0'
+                <if test="ownerUserId != null">and p.user_id = #{ownerUserId}</if>) as linked_combination_total,
+               (select coalesce(sum(p.plan_actual_principal), 0)
+                from fx67ll_dortmund_plan p
+                where p.del_flag = '0'
+                <if test="ownerUserId != null">and p.user_id = #{ownerUserId}</if>) as plan_actual_principal_total,
+               (select coalesce(sum(p.plan_actual_return), 0)
+                from fx67ll_dortmund_plan p
+                where p.del_flag = '0'
+                <if test="ownerUserId != null">and p.user_id = #{ownerUserId}</if>) as plan_actual_return_total,
+               (select coalesce(sum(p.plan_actual_return - p.plan_actual_principal), 0)
+                from fx67ll_dortmund_plan p
+                where p.del_flag = '0'
+                <if test="ownerUserId != null">and p.user_id = #{ownerUserId}</if>) as plan_actual_profit_total,
+               (select count(*)
+                from fx67ll_dortmund_return_combination c
+                where c.adopted_flag = 'Y'
+                  and c.result_source in ('A', 'M')
+                <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as adopted_ai_total,
+               (select count(*)
+                from fx67ll_dortmund_return_combination c
+                where c.adopted_flag = 'Y'
+                  and c.result_source in ('A', 'M')
+                  and c.verification_status = 'Y'
+                <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as verified_ai_total,
+               (select count(*)
+                from fx67ll_dortmund_return_combination c
+                where c.adopted_flag = 'Y'
+                  and c.result_source in ('A', 'M')
+                  and c.verification_status = 'N'
+                <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as failed_verification_ai_total,
+               (select count(*)
+                from fx67ll_dortmund_return_combination c
+                where c.adopted_flag = 'Y'
+                  and c.result_source in ('A', 'M')
+                  and (c.verification_status is null or c.verification_status = '')
+                <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as unverified_ai_total,
+               (select count(*)
+                from fx67ll_dortmund_match m
+                where m.del_flag = '0'
+                <if test="ownerUserId != null">and m.user_id = #{ownerUserId}</if>) as match_total,
+               (select count(*)
+                from fx67ll_dortmund_match m
+                where m.del_flag = '0'
+                  and m.odds_result is not null
+                  and trim(m.odds_result) &lt;&gt; ''
+                <if test="ownerUserId != null">and m.user_id = #{ownerUserId}</if>) as evaluated_match_total,
+               (select count(*)
+                from fx67ll_dortmund_match m
+                where m.del_flag = '0'
+                  and (m.odds_result is null or trim(m.odds_result) = '')
+                <if test="ownerUserId != null">and m.user_id = #{ownerUserId}</if>) as pending_match_result_total,
+               (select count(distinct o.match_id)
+                from fx67ll_dortmund_odds o
+                where o.active_flag = 'Y'
+                <if test="ownerUserId != null">and o.user_id = #{ownerUserId}</if>) as active_odds_match_total,
+               (select count(*)
+                from fx67ll_dortmund_return_generation g
+                where g.generation_mode &lt;&gt; 'M'
+                <if test="ownerUserId != null">and g.user_id = #{ownerUserId}</if>) as batch_total,
+               (select count(*)
+                from fx67ll_dortmund_return_generation g
+                where g.generation_mode &lt;&gt; 'M'
+                  and g.generation_status = '0'
+                <if test="ownerUserId != null">and g.user_id = #{ownerUserId}</if>) as processing_batch_total,
+               (select count(*)
+                from fx67ll_dortmund_return_generation g
+                where g.generation_mode &lt;&gt; 'M'
+                  and g.generation_status = '1'
+                <if test="ownerUserId != null">and g.user_id = #{ownerUserId}</if>) as success_batch_total,
+               (select count(*)
+                from fx67ll_dortmund_return_generation g
+                where g.generation_mode &lt;&gt; 'M'
+                  and g.generation_status = '2'
+                <if test="ownerUserId != null">and g.user_id = #{ownerUserId}</if>) as failed_batch_total,
+               (select count(*)
+                from fx67ll_dortmund_return_generation g
+                where g.generation_mode &lt;&gt; 'M'
+                  and g.generation_status = '3'
+                <if test="ownerUserId != null">and g.user_id = #{ownerUserId}</if>) as manual_pending_batch_total,
+               (select count(*)
+                from fx67ll_dortmund_return_generation g
+                where g.generation_mode &lt;&gt; 'M'
+                  and g.create_time &gt;= date_sub(now(), interval 24 hour)
+                <if test="ownerUserId != null">and g.user_id = #{ownerUserId}</if>) as recent_24h_batch_total,
+               (select round(avg(timestampdiff(second, g.started_time, g.finished_time)), 1)
+                from fx67ll_dortmund_return_generation g
+                where g.generation_mode &lt;&gt; 'M'
+                  and g.finished_time is not null
+                <if test="ownerUserId != null">and g.user_id = #{ownerUserId}</if>) as average_batch_duration_seconds
+        from (select 1) anchor
+        left join (
+            select
+                sum(case when t.evaluated_count &gt; 0 and t.evaluated_count = t.item_count then 1 else 0 end)
+                    as evaluated_combination_total,
+                sum(case when t.evaluated_count &gt; 0 and t.evaluated_count = t.item_count
+                              and t.hit_count = t.item_count then 1 else 0 end)
+                    as exact_hit_combination_total,
+                sum(t.evaluated_count) as evaluated_selection_total,
+                sum(t.hit_count) as hit_selection_total
+            from (
+                select c.combination_id,
+                       count(i.item_id) as item_count,
+                       sum(case when m.match_id is not null
+                                     and m.del_flag = '0'
+                                     and m.odds_result is not null
+                                     and trim(m.odds_result) &lt;&gt; '' then 1 else 0 end) as evaluated_count,
+                       sum(case when m.match_id is not null
+                                     and m.del_flag = '0'
+                                     and m.odds_result is not null
+                                     and trim(m.odds_result) &lt;&gt; ''
+                                     and find_in_set(trim(i.selection_type), replace(m.odds_result, ' ', '')) &gt; 0
+                                then 1 else 0 end) as hit_count
+                from fx67ll_dortmund_return_combination c
+                inner join fx67ll_dortmund_return_combination_item i on i.combination_id = c.combination_id
+                left join fx67ll_dortmund_match m on m.match_id = i.match_id
+                where c.adopted_flag = 'Y'
+                  and c.result_source in ('A', 'M')
+                <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>
+                group by c.combination_id
+            ) t
+        ) accuracy on 1 = 1
+    </select>
+
+    <select id="selectRecentReturnBatches" resultMap="Fx67llDortmundOverviewBatchResult">
+        select g.generation_id,
+               g.generation_code,
+               g.generation_mode,
+               g.generation_status,
+               g.result_source,
+               g.generated_count,
+               g.attempt_count,
+               g.started_time,
+               g.finished_time,
+               case when g.finished_time is not null
+                    then timestampdiff(second, g.started_time, g.finished_time)
+                    else timestampdiff(second, g.started_time, now()) end as duration_seconds,
+               g.generation_remark
+        from fx67ll_dortmund_return_generation g
+        where g.generation_mode &lt;&gt; 'M'
+        <if test="ownerUserId != null">and g.user_id = #{ownerUserId}</if>
+        order by g.create_time desc, g.generation_id desc
+        limit #{limit}
+    </select>
+
+</mapper>

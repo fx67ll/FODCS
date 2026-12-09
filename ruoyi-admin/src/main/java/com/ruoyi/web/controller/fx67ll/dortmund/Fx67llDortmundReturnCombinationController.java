@@ -196,6 +196,28 @@ public class Fx67llDortmundReturnCombinationController extends BaseController {
     }
 
     /**
+     * APP 查询回报组合所属生成批次。
+     * <p>移动端方案汇总需要读取批次基础金额，用于复算与 Web 一致的预计口径。</p>
+     */
+    @GetMapping("/getReturnGenerationInfoForApp/{generationId:\\d+}")
+    public AjaxResult getReturnGenerationInfoForApp(@PathVariable("generationId") Long generationId) {
+        return success(fx67llDortmundReturnCombinationService.selectGenerationById(generationId, null, null));
+    }
+
+    /**
+     * APP 切换回报组合采用状态。
+     * <p>复用 Web 服务层的归属、方案引用、图片清理和核验重置规则；
+     * 移动端只负责二次确认和刷新展示。</p>
+     */
+    @Log(title = "APP 回报组合采用状态", businessType = BusinessType.UPDATE)
+    @RepeatSubmit
+    @PostMapping("/reviewReturnCombinationForApp/{combinationId:\\d+}")
+    public AjaxResult reviewReturnCombinationForApp(@PathVariable("combinationId") Long combinationId,
+            @RequestParam("adoptedFlag") String adoptedFlag) {
+        return toAjax(fx67llDortmundReturnCombinationService.updateAdoptedFlag(combinationId, adoptedFlag));
+    }
+
+    /**
      * APP 核验单条已采用回报组合。
      */
     @Log(title = "APP 回报组合赛果核验", businessType = BusinessType.UPDATE)

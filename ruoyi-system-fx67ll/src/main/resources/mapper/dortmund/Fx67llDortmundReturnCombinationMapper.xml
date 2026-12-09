@@ -41,6 +41,22 @@
         <result property="updateTime" column="update_time"/>
     </resultMap>
 
+    <!-- 与管理端 MyBatis 配置保持一致，逐场倍率统计使用显式列映射而非驼峰猜测。 -->
+    <resultMap type="Fx67llDortmundOddsStatistic" id="Fx67llDortmundOddsStatisticResult">
+        <result property="combinationId" column="combination_id"/>
+        <result property="combinationCode" column="combination_code"/>
+        <result property="combinationTitle" column="combination_title"/>
+        <result property="matchId" column="match_id"/>
+        <result property="matchCode" column="match_code"/>
+        <result property="homeTeamName" column="home_team_name"/>
+        <result property="awayTeamName" column="away_team_name"/>
+        <result property="matchTime" column="match_time"/>
+        <result property="selectionType" column="selection_type"/>
+        <result property="oddsValueSnapshot" column="odds_value_snapshot"/>
+        <result property="matchResult" column="match_result"/>
+        <result property="oddsResult" column="odds_result"/>
+    </resultMap>
+
     <sql id="selectFx67llDortmundReturnCombinationListVo">
         select c.combination_id,
                c.generation_id,
@@ -83,7 +99,10 @@
                     then 'Y' else 'N' end as has_uploaded_image,
                case when exists (select 1
                                  from fx67ll_dortmund_plan_return_rel pr
-                                 where pr.combination_id = c.combination_id)
+                                 where pr.combination_id = c.combination_id
+                                 <if test="excludePlanId != null">
+                                   and pr.plan_id != #{excludePlanId}
+                                 </if>)
                     then 1 else 0 end as plan_linked
         from fx67ll_dortmund_return_combination c
                  join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
@@ -174,6 +193,27 @@
                 </choose>
             </if>
             <if test="userId != null">and c.user_id = #{userId}</if>
+            <!-- 方案编写页按占用状态筛选：编辑当前方案时排除自身引用，仍可将本方案已关联组合视为可选。 -->
+            <if test="planLinked != null">
+                <choose>
+                    <when test="planLinked">
+                        and exists (select 1
+                                    from fx67ll_dortmund_plan_return_rel pr
+                                    where pr.combination_id = c.combination_id
+                                    <if test="excludePlanId != null">
+                                      and pr.plan_id != #{excludePlanId}
+                                    </if>)
+                    </when>
+                    <otherwise>
+                        and not exists (select 1
+                                        from fx67ll_dortmund_plan_return_rel pr
+                                        where pr.combination_id = c.combination_id
+                                        <if test="excludePlanId != null">
+                                          and pr.plan_id != #{excludePlanId}
+                                        </if>)
+                    </otherwise>
+                </choose>
+            </if>
             <if test="matchId != null">
                 and exists (
                     select 1
@@ -288,7 +328,7 @@
     </update>
 
     <select id="selectOddsStatisticsByCombinationId" parameterType="java.lang.Long"
-            resultType="Fx67llDortmundOddsStatistic">
+            resultMap="Fx67llDortmundOddsStatisticResult">
         select c.combination_id,
                c.combination_code,
                c.combination_title,

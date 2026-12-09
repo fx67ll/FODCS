@@ -186,7 +186,8 @@ public class Fx67llDortmundExtraSimulateServiceImpl implements IFx67llDortmundEx
     }
 
     /**
-     * 校验请求中的方案计划关联字段：newPlans 元素只能引用已有比赛
+     * 校验请求中的方案计划关联字段：newPlans 元素只能引用已有比赛或组合，
+     * 且至少要关联一组回报组合或手动补充组合；比赛关系由组合明细派生。
      *
      * @param fx67llDortmundExtraSimulate 外快盈亏数值模拟轮次记录
      */
@@ -197,8 +198,15 @@ public class Fx67llDortmundExtraSimulateServiceImpl implements IFx67llDortmundEx
                 if (newPlan.getNewMatches() != null && !newPlan.getNewMatches().isEmpty()) {
                     throw new ServiceException("数值轮次内新建方案计划只能引用已有比赛，不能当场新建比赛！");
                 }
-                if (newPlan.getMatchIds() == null || newPlan.getMatchIds().length == 0) {
-                    throw new ServiceException("数值轮次内新建方案计划至少要关联一场已有比赛！");
+                boolean hasCombinationIds = newPlan.getCombinationIds() != null
+                        && !newPlan.getCombinationIds().isEmpty();
+                boolean hasManualCombinations = newPlan.getManualCombinations() != null
+                        && !newPlan.getManualCombinations().isEmpty();
+                if (!hasCombinationIds && !hasManualCombinations) {
+                    throw new ServiceException("数值轮次内新建方案计划至少要关联一组回报组合或手动补充组合！");
+                }
+                if (newPlan.getCombinationIds() == null) {
+                    newPlan.setCombinationIds(new ArrayList<>());
                 }
             }
         }

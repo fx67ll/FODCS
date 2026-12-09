@@ -80,6 +80,29 @@ public class Fx67llDortmundPlanController extends BaseController {
     }
 
     /**
+     * APP 新增方案计划。
+     * <p>与 Web 编写场景共用同一套字段、关联组合与轻量补充组合校验；
+     * 移动端没有管理端菜单权限，因此仅做登录与当前用户数据范围校验。</p>
+     */
+    @Log(title = "APP 方案计划", businessType = BusinessType.INSERT)
+    @RepeatSubmit
+    @PostMapping("/addPlanForApp")
+    public AjaxResult addPlanForApp(@RequestBody Fx67llDortmundPlan fx67llDortmundPlan) {
+        return toAjax(fx67llDortmundPlanService.insertFx67llDortmundPlan(fx67llDortmundPlan));
+    }
+
+    /**
+     * APP 修改方案计划。
+     * <p>方案归属和关联组合仍由服务层按当前登录用户校验，避免移动端绕过数据范围。</p>
+     */
+    @Log(title = "APP 方案计划", businessType = BusinessType.UPDATE)
+    @RepeatSubmit
+    @PutMapping("/updatePlanForApp")
+    public AjaxResult updatePlanForApp(@RequestBody Fx67llDortmundPlan fx67llDortmundPlan) {
+        return toAjax(fx67llDortmundPlanService.updateFx67llDortmundPlan(fx67llDortmundPlan));
+    }
+
+    /**
      * APP 上传方案内手动补充组合的凭证图片。
      * <p>不依赖管理端菜单权限，但服务层继续校验当前用户数据范围、方案归属和整条组合三张图片上限。</p>
      */
@@ -89,6 +112,37 @@ public class Fx67llDortmundPlanController extends BaseController {
             @PathVariable("combinationId") Long combinationId, @RequestParam("file") MultipartFile file)
             throws Exception {
         return success(fx67llDortmundPlanService.uploadManualCombinationImage(planId, combinationId, file));
+    }
+
+    /**
+     * APP 上传尚未绑定方案明细的手动补充组合临时凭证。
+     * <p>新增组合需先有方案主键，移动端编写页支持先上传暂存，保存方案时再统一绑定到组合。</p>
+     */
+    @Log(title = "APP 手动补充回报组合临时图片", businessType = BusinessType.INSERT)
+    @PostMapping("/uploadManualCombinationTempImageForApp")
+    public AjaxResult uploadManualCombinationTempImageForApp(@RequestParam("file") MultipartFile file)
+            throws Exception {
+        return success(fx67llDortmundPlanService.uploadManualCombinationTempImage(file));
+    }
+
+    /**
+     * APP 删除当前用户尚未绑定的手动补充组合临时凭证。
+     */
+    @Log(title = "APP 手动补充回报组合临时图片", businessType = BusinessType.DELETE)
+    @DeleteMapping("/removeManualCombinationTempImageForApp/{imageId:\\d+}")
+    public AjaxResult removeManualCombinationTempImageForApp(@PathVariable("imageId") Long imageId) {
+        return toAjax(fx67llDortmundPlanService.removeManualCombinationTempImage(imageId));
+    }
+
+    /**
+     * APP 删除已保存手动补充组合的整条组合凭证。
+     * <p>服务层继续校验方案归属、组合归属和图片状态，与管理端删除动作保持一致。</p>
+     */
+    @Log(title = "APP 手动补充回报组合图片", businessType = BusinessType.DELETE)
+    @DeleteMapping("/removeManualCombinationImageForApp/{planId:\\d+}/{combinationId:\\d+}/{imageId:\\d+}")
+    public AjaxResult removeManualCombinationImageForApp(@PathVariable("planId") Long planId,
+            @PathVariable("combinationId") Long combinationId, @PathVariable("imageId") Long imageId) {
+        return toAjax(fx67llDortmundPlanService.removeManualCombinationImage(planId, combinationId, imageId));
     }
 
     /**

@@ -92,6 +92,9 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
     /** 是否已被方案计划引用（非表字段） */
     private Boolean planLinked;
 
+    /** 判断方案占用时排除的当前方案编号（非表字段） */
+    private Long excludePlanId;
+
     /** 组合逐场倍率选择统计（非表字段，由SQL聚合返回） */
     private List<Fx67llDortmundOddsStatistic> oddsStatistics;
 
@@ -347,6 +350,14 @@ public class Fx67llDortmundReturnCombination extends BaseEntity {
 
     public void setPlanLinked(Boolean planLinked) {
         this.planLinked = planLinked;
+    }
+
+    public Long getExcludePlanId() {
+        return excludePlanId;
+    }
+
+    public void setExcludePlanId(Long excludePlanId) {
+        this.excludePlanId = excludePlanId;
     }
 
     public List<Fx67llDortmundOddsStatistic> getOddsStatistics() {

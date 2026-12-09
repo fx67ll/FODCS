@@ -2027,6 +2027,7 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
         if (value == null || (!hasAllDataScope() && !SecurityUtils.getUserId().equals(value.getUserId()))) {
             throw new ServiceException("回报组合不存在或没有访问权限！");
         }
+        assertNotManualCombination(value);
         if (!YES.equals(adoptedFlag) && !NO.equals(adoptedFlag)) {
             throw new ServiceException("回报组合采用状态不正确！");
         }

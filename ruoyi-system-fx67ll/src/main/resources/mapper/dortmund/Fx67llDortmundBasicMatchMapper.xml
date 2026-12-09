@@ -142,6 +142,21 @@
                     and find_in_set('HA', replace(upper(trim(m.odds_result)), '，', ',')) = 0))
                 )
             </if>
+            <!-- 已登记口径：常规赛果或倍率赛果至少一项存在标准登记值。 -->
+            <if test="registeredOnly != null and registeredOnly">
+                and (
+                    (m.match_result is not null and trim(m.match_result) != ''
+                    and trim(m.match_result) in ('0', '1', '2'))
+                    or
+                    (m.odds_result is not null and trim(m.odds_result) != ''
+                    and (find_in_set('HW', replace(upper(trim(m.odds_result)), '，', ',')) > 0
+                    or find_in_set('DR', replace(upper(trim(m.odds_result)), '，', ',')) > 0
+                    or find_in_set('AW', replace(upper(trim(m.odds_result)), '，', ',')) > 0
+                    or find_in_set('HH', replace(upper(trim(m.odds_result)), '，', ',')) > 0
+                    or find_in_set('HD', replace(upper(trim(m.odds_result)), '，', ',')) > 0
+                    or find_in_set('HA', replace(upper(trim(m.odds_result)), '，', ',')) > 0))
+                )
+            </if>
             <!-- 倍率赛果可多选且落库为逗号分隔串，按单个令牌匹配，避免整串精确比较漏查。 -->
             <if test="oddsResultFilters != null and oddsResultFilters.size() > 0">
                 and (
@@ -176,9 +191,19 @@
             <if test="beginUpdateTime != null and beginUpdateTime != '' and endUpdateTime != null and endUpdateTime != ''">and m.update_time between #{beginUpdateTime} and
                 #{endUpdateTime}
             </if>
-            <if test="beginMatchTime != null and beginMatchTime != '' and endMatchTime != null and endMatchTime != ''">and m.match_time between #{beginMatchTime} and
-                #{endMatchTime}
-            </if>
+            <choose>
+                <when test="beginMatchTime != null and beginMatchTime != '' and endMatchTime != null and endMatchTime != ''">
+                    and m.match_time between #{beginMatchTime} and #{endMatchTime}
+                </when>
+                <otherwise>
+                    <if test="beginMatchTime != null and beginMatchTime != ''">
+                        and m.match_time &gt;= #{beginMatchTime}
+                    </if>
+                    <if test="endMatchTime != null and endMatchTime != ''">
+                        and m.match_time &lt;= #{endMatchTime}
+                    </if>
+                </otherwise>
+            </choose>
         </where>
         <!-- 所有比赛查询场景统一按比赛时间倒序；无比赛时间时回退到创建时间升序。 -->
         order by case when m.match_time is null then 1 else 0 end,
