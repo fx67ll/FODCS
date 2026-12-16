@@ -108,6 +108,26 @@ public class Fx67llDortmundBasicMatchController extends BaseController {
     }
 
     /**
+     * APP 只读校验比赛记录 JSON，不写入任何数据。
+     * <p>沿用当前用户的数据范围，不依赖管理端菜单权限，返回赛季和逐行错误。</p>
+     */
+    @PostMapping("/importJsonForApp/validate")
+    public AjaxResult validateImportJsonForApp(@RequestBody List<Fx67llDortmundBasicMatchExcel> rows) {
+        return success(fx67llDortmundBasicMatchService.validateFx67llDortmundBasicMatchJson(rows));
+    }
+
+    /**
+     * APP 导入确认勾选的比赛 JSON。
+     * <p>复用 Web 端事务服务；任一条失败整批回滚。</p>
+     */
+    @Log(title = "APP 比赛记录 JSON 导入", businessType = BusinessType.IMPORT)
+    @PostMapping("/importJsonForApp")
+    public AjaxResult importJsonForApp(@RequestBody List<Fx67llDortmundBasicMatchExcel> rows) {
+        int imported = fx67llDortmundBasicMatchService.importFx67llDortmundBasicMatchJson(rows);
+        return success("比赛记录导入成功，共 " + imported + " 条");
+    }
+
+    /**
      * 批量导入既有比赛的赛果与倍率记录。
      * <p>请求行仅按比赛编码定位当前用户可维护的比赛，不创建新比赛或修改编排字段；
      * 赛果与倍率记录在同一事务内写入，任一条失败整批回滚。</p>

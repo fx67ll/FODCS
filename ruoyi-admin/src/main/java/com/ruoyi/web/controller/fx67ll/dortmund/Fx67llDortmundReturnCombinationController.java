@@ -196,12 +196,58 @@ public class Fx67llDortmundReturnCombinationController extends BaseController {
     }
 
     /**
+     * APP 发起内部自动回报组合分析。
+     * <p>复用管理端的金额、比赛、偏好、幂等与异步队列规则；移动端只开放内部自动分析，
+     * 人工导出任务、结果导入和批次停止仍由管理端处理。</p>
+     */
+    @Log(title = "APP 回报组合分析发起", businessType = BusinessType.INSERT)
+    @RepeatSubmit
+    @PostMapping("/startReturnAnalysisForApp")
+    public AjaxResult startReturnAnalysisForApp(@RequestBody Fx67llDortmundReturnGenerateRequest request) {
+        if (request != null) {
+            request.setCrossVerificationEnabled(false);
+            request.setVerificationModelCount(1);
+        }
+        Fx67llDortmundReturnGeneration generation =
+                fx67llDortmundReturnCombinationService.generate(request);
+        sanitizeGenerationForApp(generation);
+        return success(generation);
+    }
+
+    /**
+     * APP 查询当前账号的自动回报组合分析批次。
+     * <p>批次列表只返回自动分析来源，不混入人工 AI 任务或方案手动补充批次；
+     * 服务层继续按当前登录用户的数据范围过滤。</p>
+     */
+    @GetMapping("/getReturnGenerationListForApp")
+    public TableDataInfo getReturnGenerationListForApp(Fx67llDortmundReturnGeneration query) {
+        startPageForApp();
+        if (query == null) {
+            query = new Fx67llDortmundReturnGeneration();
+        }
+        query.setResultSource("A");
+        query.setUserId(getUserId());
+        List<Fx67llDortmundReturnGeneration> rows =
+                fx67llDortmundReturnCombinationService.selectGenerationList(query);
+        for (Fx67llDortmundReturnGeneration row : rows) {
+            sanitizeGenerationForApp(row);
+        }
+        return getDataTable(rows);
+    }
+
+    /**
      * APP 查询回报组合所属生成批次。
      * <p>移动端方案汇总需要读取批次基础金额，用于复算与 Web 一致的预计口径。</p>
      */
     @GetMapping("/getReturnGenerationInfoForApp/{generationId:\\d+}")
     public AjaxResult getReturnGenerationInfoForApp(@PathVariable("generationId") Long generationId) {
-        return success(fx67llDortmundReturnCombinationService.selectGenerationById(generationId, null, null));
+        Fx67llDortmundReturnGeneration generation =
+                fx67llDortmundReturnCombinationService.selectGenerationById(generationId, null, null);
+        if (generation == null || !getUserId().equals(generation.getUserId())) {
+            return error("回报组合批次不存在或没有访问权限！");
+        }
+        sanitizeGenerationForApp(generation);
+        return success(generation);
     }
 
     /**
@@ -245,6 +291,46 @@ public class Fx67llDortmundReturnCombinationController extends BaseController {
     public AjaxResult updateReturnCombinationActualForApp(@PathVariable("combinationId") Long combinationId,
             @RequestBody Fx67llDortmundReturnCombination actualMetrics) {
         return success(fx67llDortmundReturnCombinationService.updateActualMetrics(combinationId, actualMetrics));
+    }
+
+    /**
+     * APP 批次视图只暴露业务展示字段。
+     * <p>请求快照、AI 调用快照、证据计划、租约与客户端请求号仅在管理端审计使用，
+     * 移动端不返回，避免无意义的大文本传输和内部治理信息外泄。</p>
+     */
+    private void sanitizeGenerationForApp(Fx67llDortmundReturnGeneration generation) {
+        if (generation == null) {
+            return;
+        }
+        generation.setRequestSnapshot(null);
+        generation.setClientRequestId(null);
+        generation.setWorkerId(null);
+        generation.setLeaseExpireTime(null);
+        generation.setAttemptCount(null);
+        generation.setMaxAttempts(null);
+        generation.setNextRetryTime(null);
+        generation.setAiSceneCode(null);
+        generation.setAiContractVersion(null);
+        generation.setAiPlanRunRef(null);
+        generation.setAiAnalysisRunRef(null);
+        generation.setAiPlanInputSnapshot(null);
+        generation.setAiAnalysisInputSnapshot(null);
+        generation.setAiCallRefs(null);
+        generation.setAiResultSnapshot(null);
+        generation.setAiEvidencePlan(null);
+        generation.setAiEvidenceError(null);
+        generation.setUserId(null);
+        if (generation.getCombinations() == null) {
+            return;
+        }
+        for (Fx67llDortmundReturnCombination combination : generation.getCombinations()) {
+            combination.setEvidenceChain(null);
+            combination.setMatches(null);
+            combination.setImages(null);
+            combination.setUserId(null);
+            combination.setReviewBy(null);
+            combination.setVerifyBy(null);
+        }
     }
 
     /**
