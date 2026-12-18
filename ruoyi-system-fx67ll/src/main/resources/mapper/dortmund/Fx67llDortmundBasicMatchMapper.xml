@@ -205,11 +205,21 @@
                 </otherwise>
             </choose>
         </where>
-        <!-- 所有比赛查询场景统一按比赛时间倒序；无比赛时间时回退到创建时间升序。 -->
-        order by case when m.match_time is null then 1 else 0 end,
-                 m.match_time desc,
-                 m.create_time asc,
-                 m.match_id asc
+        <!-- 默认按比赛时间倒序；移动端可显式选择最早优先，无比赛时间时统一置后并按创建时间升序兜底。 -->
+        <choose>
+            <when test='"asc".equalsIgnoreCase(matchTimeSort)'>
+                order by case when m.match_time is null then 1 else 0 end,
+                         m.match_time asc,
+                         m.create_time asc,
+                         m.match_id asc
+            </when>
+            <otherwise>
+                order by case when m.match_time is null then 1 else 0 end,
+                         m.match_time desc,
+                         m.create_time asc,
+                         m.match_id asc
+            </otherwise>
+        </choose>
     </select>
 
     <select id="selectFx67llDortmundBasicMatchByMatchId" parameterType="Long"

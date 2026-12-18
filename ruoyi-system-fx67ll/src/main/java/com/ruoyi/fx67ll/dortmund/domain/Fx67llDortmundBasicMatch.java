@@ -147,6 +147,11 @@ public class Fx67llDortmundBasicMatch extends BaseEntity {
     private Boolean registeredOnly;
 
     /**
+     * 比赛时间排序方向（非表列：asc-最早优先，其他或空-最新优先）
+     */
+    private String matchTimeSort;
+
+    /**
      * 比赛业务备注（如轮次、特殊说明）
      */
     @Excel(name = "比赛业务备注", readConverterExp = "如=轮次、特殊说明")
@@ -417,6 +422,14 @@ public class Fx67llDortmundBasicMatch extends BaseEntity {
         this.registeredOnly = registeredOnly;
     }
 
+    public String getMatchTimeSort() {
+        return matchTimeSort;
+    }
+
+    public void setMatchTimeSort(String matchTimeSort) {
+        this.matchTimeSort = matchTimeSort;
+    }
+
     public void setMatchRemark(String matchRemark) {
         this.matchRemark = matchRemark;
     }
@@ -566,6 +579,7 @@ public class Fx67llDortmundBasicMatch extends BaseEntity {
                 .append("endUpdateTime", getEndUpdateTime())
                 .append("beginMatchTime", getBeginMatchTime())
                 .append("endMatchTime", getEndMatchTime())
+                .append("matchTimeSort", getMatchTimeSort())
                 .toString();
     }
 }

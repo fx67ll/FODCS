@@ -134,6 +134,11 @@ public class Fx67llDortmundPlan extends BaseEntity {
     private Long combinationId;
 
     /**
+     * 查询用关键字（非表字段）：同时匹配方案正文和其他说明
+     */
+    private String keyword;
+
+    /**
      * 当场新建比赛集合（非表字段，只能引用已有赛季和球队，不能带 newSeason 等嵌套字段）
      */
     private List<Fx67llDortmundBasicMatch> newMatches;
@@ -352,6 +357,14 @@ public class Fx67llDortmundPlan extends BaseEntity {
         this.combinationId = combinationId;
     }
 
+    public String getKeyword() {
+        return keyword;
+    }
+
+    public void setKeyword(String keyword) {
+        this.keyword = keyword;
+    }
+
     public List<Fx67llDortmundBasicMatch> getNewMatches() {
         return newMatches;
     }
@@ -453,6 +466,7 @@ public class Fx67llDortmundPlan extends BaseEntity {
                 .append("summaryUpdateTime", getSummaryUpdateTime())
                 .append("planRemark", getPlanRemark())
                 .append("matchIds", getMatchIds())
+                .append("keyword", getKeyword())
                 .append("newMatches", getNewMatches())
                 .append("matches", getMatches())
                 .append("matchCount", getMatchCount())
