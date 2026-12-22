@@ -196,18 +196,32 @@ public class Fx67llDortmundReturnCombinationController extends BaseController {
     }
 
     /**
+     * APP 查询当前生效的预定义业务目标，供移动端分析页与业务配置说明弹层只读展示。
+     */
+    @GetMapping("/getReturnAnalysisBusinessObjectivesForApp")
+    public AjaxResult getReturnAnalysisBusinessObjectivesForApp(
+            @RequestParam(value = "candidateCount", required = false) Integer candidateCount) {
+        return success(fx67llDortmundReturnCombinationService.getPredefinedBusinessObjectives(candidateCount));
+    }
+
+    /**
+     * APP 查询多模型交叉复核能力；模型池不足两种时移动端保持开关关闭。
+     */
+    @GetMapping("/getReturnAnalysisCrossVerificationCapabilityForApp")
+    public AjaxResult getReturnAnalysisCrossVerificationCapabilityForApp() {
+        return success(fx67llDortmundReturnCombinationService.getCrossVerificationCapability());
+    }
+
+    /**
      * APP 发起内部自动回报组合分析。
-     * <p>复用管理端的金额、比赛、偏好、幂等与异步队列规则；移动端只开放内部自动分析，
+     * <p>复用管理端的金额、比赛、偏好、补充目标、候选数量、多模型交叉复核、幂等与异步队列规则；
+     * 移动端只开放内部自动分析，
      * 人工导出任务、结果导入和批次停止仍由管理端处理。</p>
      */
     @Log(title = "APP 回报组合分析发起", businessType = BusinessType.INSERT)
     @RepeatSubmit
     @PostMapping("/startReturnAnalysisForApp")
     public AjaxResult startReturnAnalysisForApp(@RequestBody Fx67llDortmundReturnGenerateRequest request) {
-        if (request != null) {
-            request.setCrossVerificationEnabled(false);
-            request.setVerificationModelCount(1);
-        }
         Fx67llDortmundReturnGeneration generation =
                 fx67llDortmundReturnCombinationService.generate(request);
         sanitizeGenerationForApp(generation);
