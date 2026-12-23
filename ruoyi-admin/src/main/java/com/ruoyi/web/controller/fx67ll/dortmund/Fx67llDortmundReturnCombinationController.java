@@ -297,6 +297,17 @@ public class Fx67llDortmundReturnCombinationController extends BaseController {
     }
 
     /**
+     * APP 删除已采用回报组合的图片。
+     * <p>复用服务层的归属、数据范围、采用状态与文件删除重试规则，不依赖管理端菜单权限。</p>
+     */
+    @Log(title = "APP 回报组合图片", businessType = BusinessType.DELETE)
+    @DeleteMapping("/removeReturnImageForApp/{combinationId:\\d+}/{imageId:\\d+}")
+    public AjaxResult removeReturnImageForApp(@PathVariable("combinationId") Long combinationId,
+            @PathVariable("imageId") Long imageId) {
+        return toAjax(fx67llDortmundReturnCombinationService.removeCombinationImage(combinationId, imageId));
+    }
+
+    /**
      * APP 保存回报组合实际本金、实际倍率与实际回报。
      * <p>不依赖管理端菜单权限，但服务层仍执行当前用户数据范围与方案引用锁定校验。</p>
      */

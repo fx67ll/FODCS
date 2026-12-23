@@ -645,6 +645,9 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
             combination.setCombinedOdds(combinedOdds);
             combination.setEstimatedReturn(estimatedReturn);
             combination.setDeviationAmount(deviationAmount);
+            combination.setActualPrincipal(input.getActualPrincipal());
+            combination.setActualOdds(input.getActualOdds());
+            combination.setActualReturn(input.getActualReturn());
             combination.setAdoptedFlag("Y");
             combination.setGenerationMode(MANUAL_GENERATION_MODE);
             combination.setResultSource(LIGHT_RESULT_SOURCE);

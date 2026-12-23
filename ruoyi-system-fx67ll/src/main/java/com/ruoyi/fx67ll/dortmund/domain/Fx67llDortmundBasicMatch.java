@@ -91,6 +91,11 @@ public class Fx67llDortmundBasicMatch extends BaseEntity {
     private String teamName;
 
     /**
+     * 比赛模糊关键字（非表列，匹配比赛编码或主客队名称）
+     */
+    private String keyword;
+
+    /**
      * 比赛开球时间
      */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
@@ -332,6 +337,14 @@ public class Fx67llDortmundBasicMatch extends BaseEntity {
         this.teamName = teamName;
     }
 
+    public String getKeyword() {
+        return keyword;
+    }
+
+    public void setKeyword(String keyword) {
+        this.keyword = keyword;
+    }
+
     public void setMatchTime(Date matchTime) {
         this.matchTime = matchTime;
     }
@@ -551,6 +564,7 @@ public class Fx67llDortmundBasicMatch extends BaseEntity {
                 .append("awayTeamCountry", getAwayTeamCountry())
                 .append("awayTeamCode", getAwayTeamCode())
                 .append("teamName", getTeamName())
+                .append("keyword", getKeyword())
                 .append("matchTime", getMatchTime())
                 .append("matchVenue", getMatchVenue())
                 .append("matchStatus", getMatchStatus())

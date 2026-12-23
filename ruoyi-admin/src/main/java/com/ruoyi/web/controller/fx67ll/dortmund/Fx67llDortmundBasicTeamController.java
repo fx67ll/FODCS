@@ -57,6 +57,24 @@ public class Fx67llDortmundBasicTeamController extends BaseController {
     }
 
     /**
+     * APP 查询当前登录用户可用的正常球队列表。
+     * <p>复用当前用户数据范围与球队名称检索，分页参数由 startPageForApp 解析；
+     * 不依赖管理端菜单权限，供比赛 JSON 导入手动选择球队。</p>
+     */
+    @GetMapping("/getTeamListForApp")
+    public TableDataInfo getTeamListForApp(Fx67llDortmundBasicTeam fx67llDortmundBasicTeam) {
+        startPageForApp();
+        Fx67llDortmundBasicTeam query = fx67llDortmundBasicTeam == null
+                ? new Fx67llDortmundBasicTeam() : fx67llDortmundBasicTeam;
+        query.setDelFlag("0");
+        if (query.getTeamStatus() == null || query.getTeamStatus().trim().isEmpty()) {
+            query.setTeamStatus("0");
+        }
+        return getDataTable(fx67llDortmundBasicTeamService
+                .selectFx67llDortmundBasicTeamListForCurrentUser(query));
+    }
+
+    /**
      * 导出球队管理列表
      */
     @PreAuthorize("@ss.hasPermi('dortmund:team:export')")

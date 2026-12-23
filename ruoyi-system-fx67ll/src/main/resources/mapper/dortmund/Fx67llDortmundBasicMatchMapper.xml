@@ -85,6 +85,11 @@
                 and (ht.team_name like concat('%', #{teamName}, '%')
                 or at.team_name like concat('%', #{teamName}, '%'))
             </if>
+            <if test="keyword != null and keyword != ''">
+                and (m.match_code like concat('%', #{keyword}, '%')
+                or ht.team_name like concat('%', #{keyword}, '%')
+                or at.team_name like concat('%', #{keyword}, '%'))
+            </if>
             <if test="homeTeamId != null ">and m.home_team_id = #{homeTeamId}</if>
             <if test="awayTeamId != null ">and m.away_team_id = #{awayTeamId}</if>
             <if test="homeTeamName != null and homeTeamName != ''">and ht.team_name like concat('%', #{homeTeamName}, '%')</if>
