@@ -468,11 +468,10 @@ public class Fx67llDortmundInfoPointServiceImpl implements IFx67llDortmundInfoPo
                 throw new ServiceException("没有权限删除该信息点！");
             }
         }
-        int rows = fx67llDortmundInfoPointMapper
-                .deleteFx67llDortmundInfoPointByInfoPointIds(infoPointIds);
         fx67llDortmundInfoPointTeamRelMapper
                 .deleteFx67llDortmundInfoPointTeamRelByInfoPointIds(infoPointIds);
-        return rows;
+        return fx67llDortmundInfoPointMapper
+                .deleteFx67llDortmundInfoPointByInfoPointIds(infoPointIds);
     }
 
     /**
