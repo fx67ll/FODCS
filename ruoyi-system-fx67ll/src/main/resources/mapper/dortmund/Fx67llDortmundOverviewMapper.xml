@@ -94,14 +94,14 @@
                 inner join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
                 where c.adopted_flag = 'Y'
                   and g.result_source in ('A', 'M')
-                  and g.generation_mode <> 'M'
+                  and g.generation_mode &lt;&gt; 'M'
                 <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as adopted_ai_total,
                (select count(*)
                 from fx67ll_dortmund_return_combination c
                 inner join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
                 where c.adopted_flag = 'Y'
                   and g.result_source in ('A', 'M')
-                  and g.generation_mode <> 'M'
+                  and g.generation_mode &lt;&gt; 'M'
                   and c.verification_status = 'Y'
                 <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as verified_ai_total,
                (select count(*)
@@ -109,7 +109,7 @@
                 inner join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
                 where c.adopted_flag = 'Y'
                   and g.result_source in ('A', 'M')
-                  and g.generation_mode <> 'M'
+                  and g.generation_mode &lt;&gt; 'M'
                   and c.verification_status = 'N'
                 <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as failed_verification_ai_total,
                (select count(*)
@@ -117,7 +117,7 @@
                 inner join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
                 where c.adopted_flag = 'Y'
                   and g.result_source in ('A', 'M')
-                  and g.generation_mode <> 'M'
+                  and g.generation_mode &lt;&gt; 'M'
                   and (c.verification_status is null or c.verification_status = '')
                 <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as unverified_ai_total,
                (select count(*)
@@ -202,7 +202,7 @@
                 left join fx67ll_dortmund_match m on m.match_id = i.match_id
                 where c.adopted_flag = 'Y'
                   and g.result_source in ('A', 'M')
-                  and g.generation_mode <> 'M'
+                  and g.generation_mode &lt;&gt; 'M'
                 <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>
                 group by c.combination_id
             ) t
