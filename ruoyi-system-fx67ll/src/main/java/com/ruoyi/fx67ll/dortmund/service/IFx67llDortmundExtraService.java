@@ -20,12 +20,28 @@ public interface IFx67llDortmundExtraService {
     public Fx67llDortmundExtra selectFx67llDortmundExtraByExtraId(Long extraId);
 
     /**
+     * 提供给 APP 按主键查询外快盈亏记录（由 APP 入口自行校验本人归属）
+     *
+     * @param extraId 外快盈亏记录主键
+     * @return 外快盈亏记录
+     */
+    public Fx67llDortmundExtra selectFx67llDortmundExtraByExtraIdForApp(Long extraId);
+
+    /**
      * 查询外快盈亏记录列表
      *
      * @param fx67llDortmundExtra 外快盈亏记录
      * @return 外快盈亏记录集合
      */
     public List<Fx67llDortmundExtra> selectFx67llDortmundExtraList(Fx67llDortmundExtra fx67llDortmundExtra);
+
+    /**
+     * 按当前用户数据范围查询外快盈亏记录列表
+     *
+     * @param fx67llDortmundExtra 外快盈亏记录
+     * @return 当前用户可访问的外快盈亏记录集合
+     */
+    public List<Fx67llDortmundExtra> selectFx67llDortmundExtraListForCurrentUser(Fx67llDortmundExtra fx67llDortmundExtra);
 
     /**
      * 通过 UserId 查询每日号码记录列表

@@ -40,7 +40,8 @@ public class Fx67llDortmundExtraSimulateController extends BaseController {
     @GetMapping("/list")
     public TableDataInfo list(Fx67llDortmundExtraSimulate fx67llDortmundExtraSimulate) {
         startPage();
-        List<Fx67llDortmundExtraSimulate> list = fx67llDortmundExtraSimulateService.selectFx67llDortmundExtraSimulateList(fx67llDortmundExtraSimulate);
+        List<Fx67llDortmundExtraSimulate> list = fx67llDortmundExtraSimulateService
+                .selectFx67llDortmundExtraSimulateListForCurrentUser(fx67llDortmundExtraSimulate);
         return getDataTable(list);
     }
 
@@ -107,7 +108,7 @@ public class Fx67llDortmundExtraSimulateController extends BaseController {
     @DeleteMapping("/deleteSimulateByIdForApp/{simId}")
     public AjaxResult deleteSimulateByIdForApp(@PathVariable Long simId) {
         Fx67llDortmundExtraSimulate simulate = fx67llDortmundExtraSimulateService
-                .selectFx67llDortmundExtraSimulateBySimId(simId);
+                .selectFx67llDortmundExtraSimulateBySimIdForApp(simId);
         if (simulate == null) {
             return warn("数值模拟轮次记录不存在！");
         }

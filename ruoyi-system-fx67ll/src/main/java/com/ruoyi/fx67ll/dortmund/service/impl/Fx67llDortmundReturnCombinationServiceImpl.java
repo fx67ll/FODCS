@@ -2514,23 +2514,23 @@ public class Fx67llDortmundReturnCombinationServiceImpl implements IFx67llDortmu
                 return "#" + imageId;
             }
             if (enforceScope && !hasAllDataScope() && !SecurityUtils.getUserId().equals(image.getUserId())) {
-                return image.getObjectKey();
+                return "#" + imageId;
             }
             if (fx67llDortmundReturnImageMapper.markDeletePending(
                     imageId, "孤儿图片回收") != 1) {
-                return image.getObjectKey();
+                return "#" + imageId;
             }
             try {
                 deleteImageFile(image.getObjectKey());
                 int rows = fx67llDortmundReturnImageMapper.deleteImage(imageId);
-                return rows == 1 ? null : image.getObjectKey();
+                return rows == 1 ? null : "#" + imageId;
             } catch (Exception e) {
                 boolean quarantine = image.getDeleteAttempts() != null
                         && image.getDeleteAttempts() + 1 >= Math.max(imageDeleteRetryLimit, 1);
                 fx67llDortmundReturnImageMapper.markDeleteFailed(imageId,
                         limit(e.getMessage(), MAX_ERROR_MESSAGE_LENGTH), quarantine);
                 log.warn("删除孤儿图片失败，图片ID：{}，对象键：{}", imageId, image.getObjectKey(), e);
-                return image.getObjectKey();
+                return "#" + imageId;
             }
         });
     }

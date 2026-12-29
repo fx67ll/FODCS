@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
@@ -18,6 +17,7 @@ import com.ruoyi.fx67ll.dortmund.mapper.Fx67llDortmundRoundPlanRelMapper;
 import com.ruoyi.fx67ll.dortmund.service.IFx67llDortmundExtraSimulateService;
 import com.ruoyi.fx67ll.dortmund.service.IFx67llDortmundExtraSimulateVersionService;
 import com.ruoyi.fx67ll.dortmund.service.IFx67llDortmundPlanService;
+import com.ruoyi.fx67ll.dortmund.support.DortmundDataScope;
 import com.ruoyi.fx67ll.dortmund.support.DortmundFieldValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -55,6 +55,17 @@ public class Fx67llDortmundExtraSimulateServiceImpl implements IFx67llDortmundEx
      */
     @Override
     public Fx67llDortmundExtraSimulate selectFx67llDortmundExtraSimulateBySimId(Long simId) {
+        return requireSimulateAccessible(simId);
+    }
+
+    /**
+     * 提供给 APP 按主键查询数值模拟轮次（由 APP 入口自行校验本人归属）
+     *
+     * @param simId 数值模拟轮次记录主键
+     * @return 外快盈亏数值模拟轮次记录
+     */
+    @Override
+    public Fx67llDortmundExtraSimulate selectFx67llDortmundExtraSimulateBySimIdForApp(Long simId) {
         return fx67llDortmundExtraSimulateMapper.selectFx67llDortmundExtraSimulateBySimId(simId);
     }
 
@@ -69,6 +80,28 @@ public class Fx67llDortmundExtraSimulateServiceImpl implements IFx67llDortmundEx
         List<Fx67llDortmundExtraSimulate> list = fx67llDortmundExtraSimulateMapper.selectFx67llDortmundExtraSimulateList(fx67llDortmundExtraSimulate);
         for (Fx67llDortmundExtraSimulate fx67llDortmundExtraSimulateItem : list) {
             fillPlanCount(fx67llDortmundExtraSimulateItem);
+        }
+        return list;
+    }
+
+    /**
+     * 按当前用户数据范围查询外快盈亏数值模拟轮次记录列表
+     * <p>普通用户强制按本人 user_id 过滤，全部数据权限角色保留其显式筛选条件。</p>
+     *
+     * @param fx67llDortmundExtraSimulate 外快盈亏数值模拟轮次记录
+     * @return 当前用户可访问的外快盈亏数值模拟轮次记录集合
+     */
+    @Override
+    public List<Fx67llDortmundExtraSimulate> selectFx67llDortmundExtraSimulateListForCurrentUser(
+            Fx67llDortmundExtraSimulate fx67llDortmundExtraSimulate) {
+        Long ownerUserId = DortmundDataScope.ownerFilterForCurrentUser();
+        if (ownerUserId != null) {
+            fx67llDortmundExtraSimulate.setUserId(ownerUserId);
+        }
+        List<Fx67llDortmundExtraSimulate> list = fx67llDortmundExtraSimulateMapper
+                .selectFx67llDortmundExtraSimulateList(fx67llDortmundExtraSimulate);
+        for (Fx67llDortmundExtraSimulate item : list) {
+            fillPlanCount(item);
         }
         return list;
     }
@@ -100,10 +133,8 @@ public class Fx67llDortmundExtraSimulateServiceImpl implements IFx67llDortmundEx
      */
     @Override
     public Fx67llDortmundExtraSimulate selectFx67llDortmundExtraSimulatePlansBySimId(Long simId) {
-        Fx67llDortmundExtraSimulate fx67llDortmundExtraSimulate = fx67llDortmundExtraSimulateMapper.selectFx67llDortmundExtraSimulateBySimId(simId);
-        if (fx67llDortmundExtraSimulate != null) {
-            fillPlanCountAndSummary(fx67llDortmundExtraSimulate);
-        }
+        Fx67llDortmundExtraSimulate fx67llDortmundExtraSimulate = requireSimulateAccessible(simId);
+        fillPlanCountAndSummary(fx67llDortmundExtraSimulate);
         return fx67llDortmundExtraSimulate;
     }
 
@@ -172,14 +203,7 @@ public class Fx67llDortmundExtraSimulateServiceImpl implements IFx67llDortmundEx
         if (simId == null) {
             throw new ServiceException("数值模拟轮次主键不能为空！");
         }
-        Fx67llDortmundExtraSimulate simulate = fx67llDortmundExtraSimulateMapper
-                .selectFx67llDortmundExtraSimulateBySimId(simId);
-        if (simulate == null) {
-            throw new ServiceException("数值模拟轮次记录不存在，请刷新后重试！");
-        }
-        if (!hasAllDataScope() && !SecurityUtils.getUserId().equals(simulate.getUserId())) {
-            throw new ServiceException("没有权限删除该数值模拟轮次！");
-        }
+        requireSimulateAccessible(simId);
         // 先确认轮次存在且归属当前用户，再清理关系行，避免无效请求破坏关联数据
         fx67llDortmundRoundPlanRelMapper.deleteFx67llDortmundRoundPlanRelByRoundId(simId);
         return fx67llDortmundExtraSimulateMapper.deleteFx67llDortmundExtraSimulateBySimId(simId);
@@ -386,29 +410,28 @@ public class Fx67llDortmundExtraSimulateServiceImpl implements IFx67llDortmundEx
     }
 
     /**
-     * 判断当前用户是否拥有"全部数据"权限角色
-     *
-     * @return 是否全部数据权限
-     */
-    private boolean hasAllDataScope() {
-        List<SysRole> roles = SecurityUtils.getLoginUser().getUser().getRoles();
-        if (roles != null) {
-            for (SysRole role : roles) {
-                if ("1".equals(role.getDataScope())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
      * 校验当前用户对方案计划的可见性（数据范围口径）
      *
      * @param planUserId 方案计划归属用户ID
      * @return 是否可见
      */
     private boolean checkPlanVisible(Long planUserId) {
-        return hasAllDataScope() || SecurityUtils.getUserId().equals(planUserId);
+        return DortmundDataScope.canAccess(planUserId);
+    }
+
+    /**
+     * 读取并校验数值模拟轮次归属；不存在和无权访问返回同一类受控错误。
+     *
+     * @param simId 数值模拟轮次主键
+     * @return 当前用户可访问的数值模拟轮次
+     */
+    private Fx67llDortmundExtraSimulate requireSimulateAccessible(Long simId) {
+        Fx67llDortmundExtraSimulate simulate = fx67llDortmundExtraSimulateMapper
+                .selectFx67llDortmundExtraSimulateBySimId(simId);
+        if (simulate == null) {
+            throw new ServiceException("数值模拟轮次不存在或没有访问权限！");
+        }
+        DortmundDataScope.requireAccessible(simulate.getUserId(), "数值模拟轮次不存在或没有访问权限！");
+        return simulate;
     }
 }

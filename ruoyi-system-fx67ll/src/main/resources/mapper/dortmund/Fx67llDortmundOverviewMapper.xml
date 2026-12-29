@@ -91,25 +91,33 @@
                 <if test="ownerUserId != null">and p.user_id = #{ownerUserId}</if>) as plan_actual_profit_total,
                (select count(*)
                 from fx67ll_dortmund_return_combination c
+                inner join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
                 where c.adopted_flag = 'Y'
-                  and c.result_source in ('A', 'M')
+                  and g.result_source in ('A', 'M')
+                  and g.generation_mode <> 'M'
                 <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as adopted_ai_total,
                (select count(*)
                 from fx67ll_dortmund_return_combination c
+                inner join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
                 where c.adopted_flag = 'Y'
-                  and c.result_source in ('A', 'M')
+                  and g.result_source in ('A', 'M')
+                  and g.generation_mode <> 'M'
                   and c.verification_status = 'Y'
                 <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as verified_ai_total,
                (select count(*)
                 from fx67ll_dortmund_return_combination c
+                inner join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
                 where c.adopted_flag = 'Y'
-                  and c.result_source in ('A', 'M')
+                  and g.result_source in ('A', 'M')
+                  and g.generation_mode <> 'M'
                   and c.verification_status = 'N'
                 <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as failed_verification_ai_total,
                (select count(*)
                 from fx67ll_dortmund_return_combination c
+                inner join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
                 where c.adopted_flag = 'Y'
-                  and c.result_source in ('A', 'M')
+                  and g.result_source in ('A', 'M')
+                  and g.generation_mode <> 'M'
                   and (c.verification_status is null or c.verification_status = '')
                 <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>) as unverified_ai_total,
                (select count(*)
@@ -189,10 +197,12 @@
                                      and find_in_set(trim(i.selection_type), replace(m.odds_result, ' ', '')) &gt; 0
                                 then 1 else 0 end) as hit_count
                 from fx67ll_dortmund_return_combination c
+                inner join fx67ll_dortmund_return_generation g on g.generation_id = c.generation_id
                 inner join fx67ll_dortmund_return_combination_item i on i.combination_id = c.combination_id
                 left join fx67ll_dortmund_match m on m.match_id = i.match_id
                 where c.adopted_flag = 'Y'
-                  and c.result_source in ('A', 'M')
+                  and g.result_source in ('A', 'M')
+                  and g.generation_mode <> 'M'
                 <if test="ownerUserId != null">and c.user_id = #{ownerUserId}</if>
                 group by c.combination_id
             ) t

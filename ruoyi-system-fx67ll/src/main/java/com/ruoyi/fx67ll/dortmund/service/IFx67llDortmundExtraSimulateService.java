@@ -20,12 +20,28 @@ public interface IFx67llDortmundExtraSimulateService {
     public Fx67llDortmundExtraSimulate selectFx67llDortmundExtraSimulateBySimId(Long simId);
 
     /**
+     * 提供给 APP 按主键查询数值模拟轮次（由 APP 入口自行校验本人归属）
+     *
+     * @param simId 数值模拟轮次记录主键
+     * @return 外快盈亏数值模拟轮次记录
+     */
+    public Fx67llDortmundExtraSimulate selectFx67llDortmundExtraSimulateBySimIdForApp(Long simId);
+
+    /**
      * 查询外快盈亏数值模拟轮次记录列表
      *
      * @param fx67llDortmundExtraSimulate 外快盈亏数值模拟轮次记录
      * @return 外快盈亏数值模拟轮次记录集合
      */
     public List<Fx67llDortmundExtraSimulate> selectFx67llDortmundExtraSimulateList(Fx67llDortmundExtraSimulate fx67llDortmundExtraSimulate);
+
+    /**
+     * 按当前用户数据范围查询外快盈亏数值模拟轮次记录列表
+     *
+     * @param fx67llDortmundExtraSimulate 外快盈亏数值模拟轮次记录
+     * @return 当前用户可访问的外快盈亏数值模拟轮次记录集合
+     */
+    public List<Fx67llDortmundExtraSimulate> selectFx67llDortmundExtraSimulateListForCurrentUser(Fx67llDortmundExtraSimulate fx67llDortmundExtraSimulate);
 
     /**
      * 查询外快盈亏数值模拟轮次记录列表（仅本人）

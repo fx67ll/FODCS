@@ -1,6 +1,7 @@
 package com.ruoyi.fx67ll.dortmund.service.impl;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -340,9 +341,6 @@ public class Fx67llDortmundInfoPointServiceImpl implements IFx67llDortmundInfoPo
         if (fx67llDortmundInfoPoint.getPointStatus() == null || fx67llDortmundInfoPoint.getPointStatus().trim().isEmpty()) {
             fx67llDortmundInfoPoint.setPointStatus("0");
         }
-        if (fx67llDortmundInfoPoint.getAllowPublic() == null || fx67llDortmundInfoPoint.getAllowPublic().trim().isEmpty()) {
-            fx67llDortmundInfoPoint.setAllowPublic("0");
-        }
         fx67llDortmundInfoPoint.setUserId(SecurityUtils.getUserId());
         fx67llDortmundInfoPoint.setCreateBy(SecurityUtils.getUsername());
         fx67llDortmundInfoPoint.setCreateTime(DateUtils.getNowDate());
@@ -625,6 +623,10 @@ public class Fx67llDortmundInfoPointServiceImpl implements IFx67llDortmundInfoPo
                 && fx67llDortmundInfoPoint.getEffectiveStartTime().after(fx67llDortmundInfoPoint.getEffectiveEndTime())) {
             throw new ServiceException("信息点生效时间不得晚于失效时间！");
         }
+        if (fx67llDortmundInfoPoint.getAllowPublic() == null
+                || fx67llDortmundInfoPoint.getAllowPublic().trim().isEmpty()) {
+            fx67llDortmundInfoPoint.setAllowPublic("0");
+        }
         fx67llDortmundInfoPoint.setAllowPublic(DortmundFieldValidator.validateEnum(
                 fx67llDortmundInfoPoint.getAllowPublic(), "是否可公开", true, "0", "1"));
     }
@@ -759,11 +761,14 @@ public class Fx67llDortmundInfoPointServiceImpl implements IFx67llDortmundInfoPo
      */
     private void fillTeamRels(Fx67llDortmundInfoPoint infoPoint) {
         if (!"T".equals(infoPoint.getInfoPointType())) {
+            infoPoint.setTeamRels(Collections.emptyList());
             return;
         }
         Fx67llDortmundInfoPointTeamRel relQuery = new Fx67llDortmundInfoPointTeamRel();
         relQuery.setInfoPointId(infoPoint.getInfoPointId());
-        infoPoint.setTeamRels(fx67llDortmundInfoPointTeamRelMapper.selectFx67llDortmundInfoPointTeamRelList(relQuery));
+        List<Fx67llDortmundInfoPointTeamRel> teamRels = fx67llDortmundInfoPointTeamRelMapper
+                .selectFx67llDortmundInfoPointTeamRelList(relQuery);
+        infoPoint.setTeamRels(teamRels == null ? Collections.emptyList() : teamRels);
     }
 
     /**

@@ -238,6 +238,15 @@
           and p.del_flag = '0'
     </update>
 
+    <update id="markSummaryUpdateByPlanId">
+        update fx67ll_dortmund_plan
+        set summary_update_flag = 'Y',
+            update_by = #{updateBy},
+            update_time = now()
+        where plan_id = #{planId}
+          and del_flag = '0'
+    </update>
+
     <delete id="deleteFx67llDortmundPlanByPlanId" parameterType="Long">
         delete
         from fx67ll_dortmund_plan

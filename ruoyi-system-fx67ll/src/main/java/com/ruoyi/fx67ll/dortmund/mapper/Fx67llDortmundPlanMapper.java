@@ -2,6 +2,8 @@ package com.ruoyi.fx67ll.dortmund.mapper;
 
 import java.util.List;
 
+import org.apache.ibatis.annotations.Param;
+
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundOddsStatistic;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundPlan;
 
@@ -83,6 +85,15 @@ public interface Fx67llDortmundPlanMapper {
      * @return 结果
      */
     public int markSummaryUpdateByMatchId(Long matchId);
+
+    /**
+     * 按方案主键标记方案计划摘要需要更新
+     *
+     * @param planId 方案计划主键
+     * @param updateBy 更新人用户名
+     * @return 结果
+     */
+    public int markSummaryUpdateByPlanId(@Param("planId") Long planId, @Param("updateBy") String updateBy);
 
     /**
      * 删除方案计划

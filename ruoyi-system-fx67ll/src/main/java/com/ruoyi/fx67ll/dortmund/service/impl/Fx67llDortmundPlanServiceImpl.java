@@ -410,7 +410,7 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
         checkPlanFields(plan);
         Date now = DateUtils.getNowDate();
         Long userId = SecurityUtils.getUserId();
-        List<Long> oldCombinationIds = selectPlanCombinationIds(plan.getPlanId());
+        List<Long> oldCombinationIds = selectRegularCombinationIds(plan.getPlanId());
         List<Fx67llDortmundReturnCombination> oldManualCombinations = loadPlanManualCombinations(plan.getPlanId());
         String oldManualSignature = buildManualSignature(oldManualCombinations);
         List<ManualPrepared> manualPrepared = prepareManualCombinations(plan.getManualCombinations(), userId, now);
@@ -1060,6 +1060,9 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
                     image.getImageId(), combinationId, combination.getUserId()) != 1) {
                 throw new ServiceException("方案手动补充组合图片绑定失败，请刷新后重试！");
             }
+            if (fx67llDortmundPlanMapper.markSummaryUpdateByPlanId(planId, username) != 1) {
+                throw new ServiceException("方案摘要状态更新失败，请刷新后重试！");
+            }
         } catch (Exception e) {
             deleteUploadedImageQuietly(objectKey);
             if (e instanceof ServiceException) {
@@ -1091,6 +1094,9 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
         }
         if (fx67llDortmundReturnImageMapper.markDeletePending(imageId, "用户删除方案手动补充组合图片") != 1) {
             throw new ServiceException("方案手动补充组合图片状态已变化，请刷新后重试！");
+        }
+        if (fx67llDortmundPlanMapper.markSummaryUpdateByPlanId(planId, SecurityUtils.getUsername()) != 1) {
+            throw new ServiceException("方案摘要状态更新失败，请刷新后重试！");
         }
         return 1;
     }
@@ -1193,6 +1199,18 @@ public class Fx67llDortmundPlanServiceImpl implements IFx67llDortmundPlanService
                 for (Fx67llDortmundReturnCombinationItem item : items) {
                     builder.append(item.getItemId()).append(':').append(item.getMatchId()).append(':')
                             .append(item.getOddsId()).append(':').append(item.getSelectionType()).append(',');
+                }
+            }
+            if (combination.getImages() != null) {
+                List<Long> imageIds = new ArrayList<>();
+                for (Fx67llDortmundReturnImage image : combination.getImages()) {
+                    if (image != null && image.getImageId() != null) {
+                        imageIds.add(image.getImageId());
+                    }
+                }
+                Collections.sort(imageIds);
+                for (Long imageId : imageIds) {
+                    builder.append(imageId).append(',');
                 }
             }
             builder.append('#');

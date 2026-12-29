@@ -20,6 +20,14 @@ public interface IFx67llDortmundExtraSimulateVersionService {
     public List<Fx67llDortmundExtraSimulateVersion> selectFx67llDortmundExtraSimulateVersionList(Fx67llDortmundExtraSimulateVersion fx67llDortmundExtraSimulateVersion);
 
     /**
+     * 按当前用户数据范围查询外快盈亏数值模拟版本记录列表
+     *
+     * @param fx67llDortmundExtraSimulateVersion 外快盈亏数值模拟版本记录
+     * @return 当前用户可访问的外快盈亏数值模拟版本记录集合
+     */
+    public List<Fx67llDortmundExtraSimulateVersion> selectFx67llDortmundExtraSimulateVersionListForCurrentUser(Fx67llDortmundExtraSimulateVersion fx67llDortmundExtraSimulateVersion);
+
+    /**
      * 查询外快盈亏数值模拟版本记录列表（仅本人）
      *
      * @param fx67llDortmundExtraSimulateVersion 外快盈亏数值模拟版本记录
@@ -58,4 +66,12 @@ public interface IFx67llDortmundExtraSimulateVersionService {
      * @return 外快盈亏数值模拟版本记录
      */
     public Fx67llDortmundExtraSimulateVersion selectFx67llDortmundExtraSimulateVersionById(Long versionId);
+
+    /**
+     * 提供给 APP 按主键查询外快盈亏数值模拟版本记录（由 APP 入口自行校验本人归属）
+     *
+     * @param versionId 版本ID
+     * @return 外快盈亏数值模拟版本记录
+     */
+    public Fx67llDortmundExtraSimulateVersion selectFx67llDortmundExtraSimulateVersionByIdForApp(Long versionId);
 }

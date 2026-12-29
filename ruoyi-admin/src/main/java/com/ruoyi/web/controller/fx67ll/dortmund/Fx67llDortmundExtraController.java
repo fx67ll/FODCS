@@ -52,7 +52,8 @@ public class Fx67llDortmundExtraController extends BaseController {
     @GetMapping("/list")
     public TableDataInfo list(Fx67llDortmundExtra fx67llDortmundExtra) {
         startPage();
-        List<Fx67llDortmundExtra> list = fx67llDortmundExtraService.selectFx67llDortmundExtraList(fx67llDortmundExtra);
+        List<Fx67llDortmundExtra> list = fx67llDortmundExtraService
+                .selectFx67llDortmundExtraListForCurrentUser(fx67llDortmundExtra);
         return getDataTable(list);
     }
 
@@ -77,7 +78,8 @@ public class Fx67llDortmundExtraController extends BaseController {
     public void export(HttpServletResponse response, Fx67llDortmundExtra fx67llDortmundExtra,
             @RequestParam(value = "exportType", required = false, defaultValue = "excel") String exportType)
             throws IOException {
-        List<Fx67llDortmundExtra> list = fx67llDortmundExtraService.selectFx67llDortmundExtraList(fx67llDortmundExtra);
+        List<Fx67llDortmundExtra> list = fx67llDortmundExtraService
+                .selectFx67llDortmundExtraListForCurrentUser(fx67llDortmundExtra);
         if (DortmundExportUtils.isStructured(exportType)) {
             DortmundExportUtils.export(response, "dortmund-extra", exportType,
                     "fx67ll_dortmund_extra", EXPORT_COLUMNS, list);
@@ -178,7 +180,7 @@ public class Fx67llDortmundExtraController extends BaseController {
     @Log(title = "提供给 APP 删除外快盈亏记录", businessType = BusinessType.DELETE)
     @DeleteMapping("/deleteExtraByIdForApp/{extraId}")
     public AjaxResult deleteExtraByIdForApp(@PathVariable Long extraId) {
-        Fx67llDortmundExtra extra = fx67llDortmundExtraService.selectFx67llDortmundExtraByExtraId(extraId);
+        Fx67llDortmundExtra extra = fx67llDortmundExtraService.selectFx67llDortmundExtraByExtraIdForApp(extraId);
         if (extra == null) {
             return warn("外快盈亏记录不存在！");
         }

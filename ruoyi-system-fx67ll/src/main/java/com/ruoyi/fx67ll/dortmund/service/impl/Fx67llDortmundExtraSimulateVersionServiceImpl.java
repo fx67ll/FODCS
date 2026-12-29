@@ -3,11 +3,11 @@ package com.ruoyi.fx67ll.dortmund.service.impl;
 import java.math.BigDecimal;
 import java.util.List;
 
-import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.fx67ll.dortmund.config.DortmundModuleConfig;
+import com.ruoyi.fx67ll.dortmund.support.DortmundDataScope;
 import com.ruoyi.fx67ll.dortmund.support.DortmundFieldValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -44,6 +44,24 @@ public class Fx67llDortmundExtraSimulateVersionServiceImpl implements IFx67llDor
     @Override
     public List<Fx67llDortmundExtraSimulateVersion> selectFx67llDortmundExtraSimulateVersionList(Fx67llDortmundExtraSimulateVersion fx67llDortmundExtraSimulateVersion) {
         return fx67llDortmundExtraSimulateVersionMapper.selectFx67llDortmundExtraSimulateVersionList(fx67llDortmundExtraSimulateVersion);
+    }
+
+    /**
+     * 按当前用户数据范围查询外快盈亏数值模拟版本记录列表
+     * <p>普通用户强制按本人 user_id 过滤，全部数据权限角色保留其显式筛选条件。</p>
+     *
+     * @param fx67llDortmundExtraSimulateVersion 外快盈亏数值模拟版本记录
+     * @return 当前用户可访问的外快盈亏数值模拟版本记录集合
+     */
+    @Override
+    public List<Fx67llDortmundExtraSimulateVersion> selectFx67llDortmundExtraSimulateVersionListForCurrentUser(
+            Fx67llDortmundExtraSimulateVersion fx67llDortmundExtraSimulateVersion) {
+        Long ownerUserId = DortmundDataScope.ownerFilterForCurrentUser();
+        if (ownerUserId != null) {
+            fx67llDortmundExtraSimulateVersion.setUserId(ownerUserId);
+        }
+        return fx67llDortmundExtraSimulateVersionMapper
+                .selectFx67llDortmundExtraSimulateVersionList(fx67llDortmundExtraSimulateVersion);
     }
 
     /**
@@ -141,6 +159,17 @@ public class Fx67llDortmundExtraSimulateVersionServiceImpl implements IFx67llDor
      */
     @Override
     public Fx67llDortmundExtraSimulateVersion selectFx67llDortmundExtraSimulateVersionById(Long versionId) {
+        return requireVersionAccessible(versionId);
+    }
+
+    /**
+     * 提供给 APP 按主键查询外快盈亏数值模拟版本记录（由 APP 入口自行校验本人归属）
+     *
+     * @param versionId 版本ID
+     * @return 外快盈亏数值模拟版本记录
+     */
+    @Override
+    public Fx67llDortmundExtraSimulateVersion selectFx67llDortmundExtraSimulateVersionByIdForApp(Long versionId) {
         return fx67llDortmundExtraSimulateVersionMapper.selectFx67llDortmundExtraSimulateVersionById(versionId);
     }
 
@@ -195,31 +224,22 @@ public class Fx67llDortmundExtraSimulateVersionServiceImpl implements IFx67llDor
         if (versionId == null) {
             throw new ServiceException("数值模拟版本主键不能为空！");
         }
-        Fx67llDortmundExtraSimulateVersion version = fx67llDortmundExtraSimulateVersionMapper
-                .selectFx67llDortmundExtraSimulateVersionById(versionId);
-        if (version == null) {
-            throw new ServiceException("数值模拟版本不存在或已被删除，请刷新后重试！");
-        }
-        if (!hasAllDataScope() && !SecurityUtils.getUserId().equals(version.getUserId())) {
-            throw new ServiceException("没有权限操作该数值模拟版本！");
-        }
-        return version;
+        return requireVersionAccessible(versionId);
     }
 
     /**
-     * 判断当前用户是否拥有全部数据权限
+     * 读取并校验数值模拟版本归属；不存在和无权访问返回同一类受控错误。
      *
-     * @return 是否全部数据权限
+     * @param versionId 版本主键
+     * @return 当前用户可访问的版本记录
      */
-    private boolean hasAllDataScope() {
-        List<SysRole> roles = SecurityUtils.getLoginUser().getUser().getRoles();
-        if (roles != null) {
-            for (SysRole role : roles) {
-                if ("1".equals(role.getDataScope())) {
-                    return true;
-                }
-            }
+    private Fx67llDortmundExtraSimulateVersion requireVersionAccessible(Long versionId) {
+        Fx67llDortmundExtraSimulateVersion version = fx67llDortmundExtraSimulateVersionMapper
+                .selectFx67llDortmundExtraSimulateVersionById(versionId);
+        if (version == null) {
+            throw new ServiceException("数值模拟版本不存在或没有访问权限！");
         }
-        return false;
+        DortmundDataScope.requireAccessible(version.getUserId(), "数值模拟版本不存在或没有访问权限！");
+        return version;
     }
 }

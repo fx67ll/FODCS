@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.SecurityUtils;
@@ -20,6 +19,7 @@ import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundExtraPlanRel;
 import com.ruoyi.fx67ll.dortmund.domain.Fx67llDortmundPlan;
 import com.ruoyi.fx67ll.dortmund.mapper.Fx67llDortmundExtraPlanRelMapper;
 import com.ruoyi.fx67ll.dortmund.service.IFx67llDortmundPlanService;
+import com.ruoyi.fx67ll.dortmund.support.DortmundDataScope;
 import com.ruoyi.fx67ll.dortmund.support.DortmundFieldValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -71,11 +71,20 @@ public class Fx67llDortmundExtraServiceImpl implements IFx67llDortmundExtraServi
      */
     @Override
     public Fx67llDortmundExtra selectFx67llDortmundExtraByExtraId(Long extraId) {
-        Fx67llDortmundExtra extra = fx67llDortmundExtraMapper.selectFx67llDortmundExtraByExtraId(extraId);
-        if (extra != null) {
-            fillPlanCountAndSummary(extra);
-        }
+        Fx67llDortmundExtra extra = requireExtraAccessible(extraId);
+        fillPlanCountAndSummary(extra);
         return extra;
+    }
+
+    /**
+     * 提供给 APP 按主键查询外快盈亏记录（由 APP 入口自行校验本人归属）
+     *
+     * @param extraId 外快盈亏记录主键
+     * @return 外快盈亏记录
+     */
+    @Override
+    public Fx67llDortmundExtra selectFx67llDortmundExtraByExtraIdForApp(Long extraId) {
+        return fx67llDortmundExtraMapper.selectFx67llDortmundExtraByExtraId(extraId);
     }
 
     /**
@@ -86,6 +95,27 @@ public class Fx67llDortmundExtraServiceImpl implements IFx67llDortmundExtraServi
      */
     @Override
     public List<Fx67llDortmundExtra> selectFx67llDortmundExtraList(Fx67llDortmundExtra fx67llDortmundExtra) {
+        List<Fx67llDortmundExtra> list = fx67llDortmundExtraMapper.selectFx67llDortmundExtraList(fx67llDortmundExtra);
+        for (Fx67llDortmundExtra extra : list) {
+            fillPlanCount(extra);
+        }
+        return list;
+    }
+
+    /**
+     * 按当前用户数据范围查询外快盈亏记录列表
+     * <p>普通用户强制按本人 user_id 过滤，全部数据权限角色保留其显式筛选条件。</p>
+     *
+     * @param fx67llDortmundExtra 外快盈亏记录
+     * @return 当前用户可访问的外快盈亏记录集合
+     */
+    @Override
+    public List<Fx67llDortmundExtra> selectFx67llDortmundExtraListForCurrentUser(
+            Fx67llDortmundExtra fx67llDortmundExtra) {
+        Long ownerUserId = DortmundDataScope.ownerFilterForCurrentUser();
+        if (ownerUserId != null) {
+            fx67llDortmundExtra.setUserId(ownerUserId);
+        }
         List<Fx67llDortmundExtra> list = fx67llDortmundExtraMapper.selectFx67llDortmundExtraList(fx67llDortmundExtra);
         for (Fx67llDortmundExtra extra : list) {
             fillPlanCount(extra);
@@ -149,13 +179,15 @@ public class Fx67llDortmundExtraServiceImpl implements IFx67llDortmundExtraServi
         if (fx67llDortmundExtra.getExtraId() == null) {
             throw new ServiceException("外快盈亏记录主键不能为空！");
         }
-        Fx67llDortmundExtra oldExtra = fx67llDortmundExtraMapper.selectFx67llDortmundExtraByExtraId(fx67llDortmundExtra.getExtraId());
-        if (oldExtra == null) {
-            throw new ServiceException("外快盈亏记录不存在或已被删除，请刷新后重试！");
-        }
+        Fx67llDortmundExtra oldExtra = requireExtraAccessible(fx67llDortmundExtra.getExtraId());
         validateExtraFields(fx67llDortmundExtra);
         checkPlanFieldsInRequest(fx67llDortmundExtra);
         List<Long> planIds = resolveRequestPlanIds(fx67llDortmundExtra);
+        // 归属与创建审计只允许由服务端维护，防止客户端通过修改请求转移数据或篡改创建信息。
+        fx67llDortmundExtra.setUserId(oldExtra.getUserId());
+        fx67llDortmundExtra.setCreateBy(oldExtra.getCreateBy());
+        fx67llDortmundExtra.setCreateTime(oldExtra.getCreateTime());
+        fx67llDortmundExtra.setDelFlag(oldExtra.getDelFlag());
         fx67llDortmundExtra.setUpdateBy(SecurityUtils.getUsername());
         fx67llDortmundExtra.setUpdateTime(DateUtils.getNowDate());
         int rows = fx67llDortmundExtraMapper.updateFx67llDortmundExtra(fx67llDortmundExtra);
@@ -180,10 +212,15 @@ public class Fx67llDortmundExtraServiceImpl implements IFx67llDortmundExtraServi
         if (extraIds == null || extraIds.length == 0) {
             return 0;
         }
-        for (Long extraId : extraIds) {
+        Set<Long> idSet = new LinkedHashSet<>(Arrays.asList(extraIds));
+        // 删除前先完成整批归属校验，任一条越权则整批拒绝，避免部分删除。
+        for (Long extraId : idSet) {
+            requireExtraAccessible(extraId);
+        }
+        for (Long extraId : idSet) {
             fx67llDortmundExtraPlanRelMapper.deleteFx67llDortmundExtraPlanRelByExtraId(extraId);
         }
-        return fx67llDortmundExtraMapper.deleteFx67llDortmundExtraByExtraIds(extraIds);
+        return fx67llDortmundExtraMapper.deleteFx67llDortmundExtraByExtraIds(idSet.toArray(new Long[0]));
     }
 
     /**
@@ -197,6 +234,7 @@ public class Fx67llDortmundExtraServiceImpl implements IFx67llDortmundExtraServi
     @Override
     @Transactional(rollbackFor = Exception.class)
     public int deleteFx67llDortmundExtraByExtraId(Long extraId) {
+        requireExtraAccessible(extraId);
         fx67llDortmundExtraPlanRelMapper.deleteFx67llDortmundExtraPlanRelByExtraId(extraId);
         return fx67llDortmundExtraMapper.deleteFx67llDortmundExtraByExtraId(extraId);
     }
@@ -259,7 +297,7 @@ public class Fx67llDortmundExtraServiceImpl implements IFx67llDortmundExtraServi
         for (Long extraId : idSet) {
             Fx67llDortmundExtra extra = fx67llDortmundExtraMapper.selectFx67llDortmundExtraByExtraId(extraId);
             if (extra == null) {
-                throw new ServiceException("部分记录不存在或已被删除，请刷新后重试！");
+                throw new ServiceException("部分记录不存在或没有访问权限，请刷新后重试！");
             }
             extraList.add(extra);
         }
@@ -273,6 +311,13 @@ public class Fx67llDortmundExtraServiceImpl implements IFx67llDortmundExtraServi
         // APP 端越权校验：在"同一用户创建"的基础上，进一步要求该用户为当前登录用户本人
         if (currentUserId != null && !currentUserId.equals(mergedUserId)) {
             throw new ServiceException("存在非本人创建的记录，禁止合并！");
+        }
+        if (currentUserId == null) {
+            // Web 端普通用户只能合并本人记录；全部数据权限角色允许跨用户合并，但仍须满足同一用户约束。
+            for (Fx67llDortmundExtra extra : extraList) {
+                DortmundDataScope.requireAccessible(extra.getUserId(),
+                        "部分记录不存在或没有访问权限，请刷新后重试！");
+            }
         }
 
         // ---------- 3. 校验历史数据连续性 ----------
@@ -529,30 +574,28 @@ public class Fx67llDortmundExtraServiceImpl implements IFx67llDortmundExtraServi
     }
 
     /**
-     * 判断当前用户是否拥有"全部数据"权限角色
-     *
-     * @return 是否全部数据权限
-     */
-    private boolean hasAllDataScope() {
-        List<SysRole> roles = SecurityUtils.getLoginUser().getUser().getRoles();
-        if (roles != null) {
-            for (SysRole role : roles) {
-                if ("1".equals(role.getDataScope())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
      * 校验当前用户对方案计划的可见性（数据范围口径）
      *
      * @param planUserId 方案计划归属用户ID
      * @return 是否可见
      */
     private boolean checkPlanVisible(Long planUserId) {
-        return hasAllDataScope() || SecurityUtils.getUserId().equals(planUserId);
+        return DortmundDataScope.canAccess(planUserId);
+    }
+
+    /**
+     * 读取并校验外快盈亏记录归属；不存在和无权访问返回同一类受控错误。
+     *
+     * @param extraId 外快盈亏记录主键
+     * @return 当前用户可访问的外快盈亏记录
+     */
+    private Fx67llDortmundExtra requireExtraAccessible(Long extraId) {
+        Fx67llDortmundExtra extra = fx67llDortmundExtraMapper.selectFx67llDortmundExtraByExtraId(extraId);
+        if (extra == null) {
+            throw new ServiceException("外快盈亏记录不存在或没有访问权限！");
+        }
+        DortmundDataScope.requireAccessible(extra.getUserId(), "外快盈亏记录不存在或没有访问权限！");
+        return extra;
     }
 
     /**

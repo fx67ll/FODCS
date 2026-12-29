@@ -39,7 +39,8 @@ public class Fx67llDortmundExtraSimulateVersionController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(Fx67llDortmundExtraSimulateVersion fx67llDortmundExtraSimulateVersion) {
         startPage();
-        List<Fx67llDortmundExtraSimulateVersion> list = fx67llDortmundExtraSimulateVersionService.selectFx67llDortmundExtraSimulateVersionList(fx67llDortmundExtraSimulateVersion);
+        List<Fx67llDortmundExtraSimulateVersion> list = fx67llDortmundExtraSimulateVersionService
+                .selectFx67llDortmundExtraSimulateVersionListForCurrentUser(fx67llDortmundExtraSimulateVersion);
         return getDataTable(list);
     }
 
@@ -107,7 +108,7 @@ public class Fx67llDortmundExtraSimulateVersionController extends BaseController
     @PostMapping("/updateSimulateVersionForApp")
     public AjaxResult updateSimulateVersionForApp(@RequestBody Fx67llDortmundExtraSimulateVersion fx67llDortmundExtraSimulateVersion) {
         Fx67llDortmundExtraSimulateVersion version = fx67llDortmundExtraSimulateVersionService
-                .selectFx67llDortmundExtraSimulateVersionById(fx67llDortmundExtraSimulateVersion.getVersionId());
+                .selectFx67llDortmundExtraSimulateVersionByIdForApp(fx67llDortmundExtraSimulateVersion.getVersionId());
         if (version == null) {
             return warn("数值模拟版本不存在！");
         }
@@ -126,7 +127,8 @@ public class Fx67llDortmundExtraSimulateVersionController extends BaseController
     @Log(title = "提供给 APP 作废外快盈亏数值模拟版本记录", businessType = BusinessType.UPDATE)
     @PostMapping("/invalidateSimulateVersionForApp")
     public AjaxResult invalidateSimulateVersionForApp(@RequestBody Fx67llDortmundExtraSimulateVersion fx67llDortmundExtraSimulateVersion) {
-        Fx67llDortmundExtraSimulateVersion version = fx67llDortmundExtraSimulateVersionService.selectFx67llDortmundExtraSimulateVersionById(fx67llDortmundExtraSimulateVersion.getVersionId());
+        Fx67llDortmundExtraSimulateVersion version = fx67llDortmundExtraSimulateVersionService
+                .selectFx67llDortmundExtraSimulateVersionByIdForApp(fx67llDortmundExtraSimulateVersion.getVersionId());
         if (version == null) {
             return warn("数值模拟版本不存在！");
         }
